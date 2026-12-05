@@ -18,6 +18,8 @@ const from = vi.fn(() => {
   const write = (mode: 'insert' | 'upsert', rows: Sent[]) => ({ select: () => lazyQuery(async () => {
     writes.push({ mode, rows })
     const callback = onWrite; onWrite = null; callback?.()
+    if (rows.some(r => JSON.stringify(r.value).length > 512 * 1024))
+      return { data: [], error: { code: 'P0001', message: 'YIKE_JOURNAL_RECORD_LIMIT' } }
     if (writeError) return { data: [], error: writeError }
     if (mode === 'insert' && rows.some((r) => server.has(r.key)))
       return { data: [], error: { code: '23505', message: 'unique conflict' } }
@@ -220,7 +222,6 @@ describe('CAS、確認版號與衝突副本', () => {
 
 describe('伺服器配額拒絕不遺失本機草稿', () => {
   it.each([
-    ['YIKE_JOURNAL_RECORD_LIMIT', '單筆'],
     ['YIKE_JOURNAL_ACCOUNT_LIMIT', '帳號'],
     ['YIKE_JOURNAL_CAPACITY_LIMIT', '容量'],
   ])('%s 在insert/upsert都保留原資料與待推標記', async (code, label) => {
@@ -250,4 +251,47 @@ describe('同步狀態不把未確認上傳說成完成', () => {
     expect(syncStatusMessage({ pulled: 0, pushed: 1, conflicts: 1, held: 0, rejected: 0 }))
       .toContain('雲端衝突副本')
   })
+})
+
+it.each([false,true])('A5 isolates oversized day and keeps other dates syncing (known=%s)', async known => {
+  const other = addDays(DATE, 1)
+  if (known) {
+    saveDay(DATE, day('old one')); saveDay(other, day('old two')); await syncNow()
+  }
+  const oldInk = { png: 'x'.repeat(520 * 1024), drawing: 'legacy' }
+  saveDay(DATE, { ...day('large'), ink: oldInk })
+  const small = day('small')
+  saveDay(other, small)
+  const result = await syncNow()
+  expect(result).toMatchObject({ pushed: 1, rejected: 1 })
+  expect(syncStatusMessage(result)).toContain(DATE)
+  expect(loadDirty()[KEY]).toBeGreaterThan(0)
+  expect(loadDirty()[`pp:day:${other}`]).toBeUndefined()
+  expect(loadDay(DATE).ink).toEqual(oldInk)
+  expect(server.get(`pp:day:${other}`)?.value).toEqual(small)
+  writes = []
+  saveDay(other, day('next edit'))
+  await syncNow()
+  expect(writes.every(batch => batch.rows.length === 1)).toBe(true)
+  saveDay(DATE, day('resized'))
+  expect(await syncNow()).toMatchObject({ pushed: 1, rejected: 0 })
+
+})
+
+it('R2-A5 a full download slot preserves cloud dates, pushes pending work and retries', async () => {
+  seed()
+  saveDay('2026-09-02', day('local pending'))
+  const set = Storage.prototype.setItem
+  const quota = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function(this: Storage, k, v) {
+    if (k === KEY) throw new DOMException('full', 'QuotaExceededError')
+    set.call(this, k, v)
+  })
+  const result = await syncNow()
+  expect(result).toMatchObject({ pushed: 1, pulled: 0 })
+  expect(server.get('pp:day:2026-09-02')?.value).toEqual(day('local pending'))
+  expect(localStorage.getItem(KEY)).toBeNull()
+  expect(syncStatusMessage(result)).toMatch(/1 天.*未還原.*電腦.*匯出備份/)
+  quota.mockRestore()
+  expect(await syncNow()).toMatchObject({ pulled: 1 })
+  expect(loadDay(DATE).tasks[0].text).toBe('canonical')
 })

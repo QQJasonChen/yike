@@ -6,7 +6,7 @@ import { loadDay } from './storage'
 
 /** ICS 文字跳脫（逗號/分號/反斜線/換行） */
 export const icsEscape = (s: string): string =>
-  s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n')
+  s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r\n|[\r\n]/g, '\\n')
 
 /** YYYY-MM-DD + 分鐘數 → ICS 本地時間 20260706T093000 */
 export const icsDateTime = (dateKey: string, minutes: number): string => {
@@ -24,6 +24,11 @@ export interface IcsEvent {
   uidSeed: string // 穩定 UID 來源（block id）：重複匯入時同事件會更新而非重複
 }
 
+const cleanUid = (seed: string) => Array.from(seed).filter(c => {
+  const n = c.charCodeAt(0)
+  return n >= 32 && (n < 127 || n > 159)
+}).join('')
+
 /** 事件陣列 → 完整 .ics 內容 */
 export const buildIcs = (events: IcsEvent[]): string => {
   const now = new Date()
@@ -40,7 +45,7 @@ export const buildIcs = (events: IcsEvent[]): string => {
   for (const e of events) {
     lines.push(
       'BEGIN:VEVENT',
-      `UID:${e.uidSeed}@yikeday.com`,
+      `UID:${cleanUid(e.uidSeed)}@yikeday.com`,
       `DTSTAMP:${stamp}`,
       `DTSTART:${icsDateTime(e.dateKey, e.start)}`,
       `DTEND:${icsDateTime(e.dateKey, e.end)}`,

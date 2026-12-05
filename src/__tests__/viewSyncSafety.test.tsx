@@ -13,7 +13,8 @@ vi.mock('../Gantt', () => ({ spanToCells: () => [], default: ({ title, rows, onC
   <button data-gantt-edit={title} onClick={() => onCells?.(rows[0]?.i ?? 0, [0])}>edit cells</button> }))
 vi.mock('../Timeline', () => ({ default: ({ blocks, onChange }: { blocks: { id: string; text: string }[]; onChange: (blocks: unknown[]) => void }) =>
   <button data-timeline-edit onClick={() => onChange(blocks.map((b, i) => i ? b : { ...b, text: 'edited block' }))}>edit block</button> }))
-vi.mock('../InkCanvas', () => ({ default: () => null }))
+vi.mock('../InkCanvas', () => ({ default: ({ onSave }: { onSave: (png: string, drawing: string) => void }) =>
+  <button data-save-ink onClick={() => onSave('web-preview', 'web-strokes')}>儲存測試筆跡</button> }))
 vi.mock('../ExportPanel', () => ({ default: () => null }))
 vi.mock('../IapPanel', () => ({ default: () => null }))
 import App from '../App'
@@ -196,4 +197,22 @@ describe('actual rendered period views protect latest storage', () => {
     expect(container.textContent).toContain('已停止此畫面的編輯與同步')
     expect(container.querySelector('input.task-name')).toBeNull()
   })
+})
+
+it('R2-A4 opening native ink on web offers a separate visible sheet and explicit removal', async () => {
+  const original = { png: 'old-preview', drawing: 'old-drawing', fmt: 'pk' as const }
+  saveDay(DATE, { ...emptyDay(), ink: original })
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
+  await render(<DayView {...dayProps} />)
+  const open = () => act(async () => container.querySelector<HTMLButtonElement>('.ink-note .ink-pad')!.click())
+  await open()
+  expect(container.querySelector('[data-save-ink]')).toBeNull()
+  await open()
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('另存一張新手寫'))
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-save-ink]')!.click())
+  expect(loadDay(DATE).ink).toEqual(original)
+  expect(container.querySelector('img[alt="另存的手寫"]')).toBeTruthy()
+  await act(async () => container.querySelector<HTMLButtonElement>('.ink-note .link-btn')!.click())
+  expect(loadDay(DATE).ink).toBeUndefined()
+  expect(Object.values(loadDay(DATE).inkAnswers ?? {})[0].drawing).toBe('web-strokes')
 })

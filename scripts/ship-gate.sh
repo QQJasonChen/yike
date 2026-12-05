@@ -23,6 +23,7 @@ export LC_ALL=${LC_ALL:-en_US.UTF-8}
 cd "$(dirname "$0")/.."
 
 ACK_FILE=".review-ack"
+[ "${LOCAL_DEV:-}" = "1" ] && ACK_FILE=".review-ack.local"
 MODE="${1:-check}"
 fail=0
 say() { printf '%s\n' "$*"; }
@@ -124,14 +125,16 @@ fi
 
 # ── ⑥ 線上資料庫實況 ─────────────────────────────────────────
 # migration 與 edge function 都是手動套用的，「檔案說的」跟「線上跑的」對不上過兩次。
-# 沒有 token／沒有網路就跳過（本機開發不該被卡住），但要說出來。
+# 正式檢查無法確認即失敗。本機開發的簽章與出貨簽章分開。
 say "⑥ 線上資料庫實況"
 if bash scripts/db-check.sh >/tmp/ship-gate-db.log 2>&1; then
   ok "$(grep -c '✓' /tmp/ship-gate-db.log) 項全過"
 else
   code=$?
-  if [ "$code" = "2" ]; then
-    say "  · 跳過（沒有 Supabase token 或 project-ref）"
+  if [ "$code" = "2" ] && [ "${LOCAL_DEV:-}" = "1" ]; then
+    say "  · 跳過（LOCAL_DEV=1，無法確認公開註冊狀態）"
+  elif [ "$code" = "2" ]; then
+    bad "無法確認公開註冊狀態，請核對 db-check 的設定與輸出"
   else
     bad "線上狀態與程式的假設不一致（/tmp/ship-gate-db.log）"
     grep '✗' /tmp/ship-gate-db.log | sed 's/^/    /'

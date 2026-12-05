@@ -6,6 +6,7 @@
 // 純邏輯（路由、白名單、日期檢查）在 logic.ts，deno test 測得到。
 //
 // 部署：Management API multipart（index.ts + logic.ts），verify_jwt=false——它自己驗 token。
+import { clientIp, ipCap } from '../_shared/clientIp.ts'
 import { SCHEMA, bearerOf, isReadableKey, paginate, parseRoute, sha256Hex } from './logic.ts'
 
 const CORS = {
@@ -41,7 +42,7 @@ Deno.serve(async (req) => {
 
   // ── 節流：每個 IP 每小時 600（在查 token 之前，假 token 也算次數）、每個 token 每小時 300；
   //    計數器壞掉就擋。IP 節流原本排在查 DB 之後，亂猜 token 完全不受限（資安審核 #07）。
-  const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim().slice(0, 200) || 'unknown'
+  const ip = clientIp(req.headers)
   const bump = async (k: string, cap: number) => {
     try {
       const r = await fetch(`${url}/rest/v1/rpc/rate_limit_bump`, {
@@ -54,7 +55,7 @@ Deno.serve(async (req) => {
       return false
     }
   }
-  if (!(await bump(`agent:ip:${ip}`, 600)))
+  if (!(await bump(`agent:ip:${ip}`, ipCap(ip, 600, 2400))))
     return json(429, { error: '太頻繁了，請稍後再試' })
 
   // ── 驗 token ──────────────────────────────────────────────

@@ -9,7 +9,12 @@ export const hasUnsavedDrafts = (): boolean => hasUnsavedDraftsFor(getDataOwner(
 export const hasUnsavedDraftsFor = (owner: string | null): boolean =>
   [...failedDrafts.keys()].some((key) => (JSON.parse(key) as unknown[])[0] === owner)
 /** Only an explicit device wipe clears the in-memory drafts which could not be stored. */
-export const clearUnsavedDrafts = () => failedDrafts.clear()
+export const clearUnsavedDrafts = (owner?: string) => {
+  if (owner === undefined) failedDrafts.clear()
+  else for (const key of failedDrafts.keys()) {
+    if (JSON.parse(key)[0] === owner) failedDrafts.delete(key)
+  }
+}
 
 /** Full-object controls (settings/tasks) report only fields changed by this user gesture. */
 export const changedFields = <T extends object>(before: T, after: T): Partial<T> => {

@@ -8,7 +8,7 @@ vi.mock('../ai', async () => ({
   generateInsight: h.generate,
 }))
 import PeriodSummary from '../PeriodSummary'
-import { claimDeviceFor, setDataOwner, setOpenAIKey } from '../storage'
+import { discardLocalForNewOwner, setDataOwner, setOpenAIKey } from '../storage'
 import { emptyDay, emptyTask } from '../types'
 
 const A = 'synthetic-summary-owner-a'
@@ -29,7 +29,7 @@ const seed = (text: string, day = DAY) => localStorage.setItem(`pp:day:${day}`, 
 }))
 const ready = (owner: string | null) => window.dispatchEvent(new CustomEvent('yike:local-owner-ready', { detail: { owner } }))
 const switchTo = async (owner: string, text: string, key = true) => act(async () => {
-  claimDeviceFor(owner)
+  discardLocalForNewOwner(owner)
   seed(text)
   if (key) setOpenAIKey(`synthetic-key-${owner}`)
   ready(owner)
@@ -62,7 +62,7 @@ describe('period summary owner and operation boundaries', () => {
     const old = deferred<string>(); h.generate.mockReturnValue(old.promise)
     await render(); await click('🤖 AI 寫總結')
     // The login sync can change the local owner before throwing, with no ready event.
-    claimDeviceFor(B); seed('B unconfirmed private task'); await render()
+    discardLocalForNewOwner(B); seed('B unconfirmed private task'); await render()
     const blockedStatus = () => container.querySelector('[role="status"]')?.textContent
     expect(blockedStatus()).toContain('資料尚未確認')
     expect(blockedStatus()).toContain('若登入失敗，請重新整理後再試')
@@ -100,8 +100,8 @@ describe('period summary owner and operation boundaries', () => {
     h.generate.mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise)
     await render(); await click('🤖 AI 寫總結')
     await act(async () => {
-      claimDeviceFor(B); seed('B intermediate task'); ready(B)
-      claimDeviceFor(A); seed('A newest session task'); setOpenAIKey('synthetic-newest-key-A'); ready(A)
+      discardLocalForNewOwner(B); seed('B intermediate task'); ready(B)
+      discardLocalForNewOwner(A); seed('A newest session task'); setOpenAIKey('synthetic-newest-key-A'); ready(A)
     })
     expect(container.textContent).toContain('A newest session task')
     expect(aiButton()?.disabled).toBe(false)
@@ -116,7 +116,7 @@ describe('period summary owner and operation boundaries', () => {
   it('blocks late AI success without an owner event, then accepts only the ready account', async () => {
     const old = deferred<string>(); h.generate.mockReturnValue(old.promise)
     await render(); await click('🤖 AI 寫總結')
-    claimDeviceFor(B); seed('B ready task'); setOpenAIKey('synthetic-key-B')
+    discardLocalForNewOwner(B); seed('B ready task'); setOpenAIKey('synthetic-key-B')
     await act(async () => old.resolve('A stale secret before event'))
     expect(container.textContent).toBe(BLOCKED_STATUS)
     await act(async () => ready(A))
@@ -194,7 +194,7 @@ describe('period summary owner and operation boundaries', () => {
     const old = deferred<string>(); h.generate.mockReturnValue(old.promise)
     await render(); await click('🤖 AI 寫總結')
     await act(async () => root.unmount())
-    claimDeviceFor(B); seed('B remounted task'); setOpenAIKey('synthetic-remounted-key-B')
+    discardLocalForNewOwner(B); seed('B remounted task'); setOpenAIKey('synthetic-remounted-key-B')
     root = createRoot(container); await render()
     const blocked = vi.fn()
     window.addEventListener('yike:owner-change-blocked', blocked)
@@ -311,7 +311,7 @@ describe('period summary owner and operation boundaries', () => {
   it('blocks stale copy and AI actions before an owner event arrives', async () => {
     await render()
     const oldAI = aiButton()!, oldCopy = button('⧉ 複製總結 MD')
-    claimDeviceFor(B); seed('B current task'); setOpenAIKey('synthetic-key-B')
+    discardLocalForNewOwner(B); seed('B current task'); setOpenAIKey('synthetic-key-B')
     await act(async () => { oldCopy.click(); oldAI.click() })
     expect(clipboard).not.toHaveBeenCalled()
     expect(h.generate).not.toHaveBeenCalled()
@@ -322,7 +322,7 @@ describe('period summary owner and operation boundaries', () => {
     h.generate.mockResolvedValue('A displayed insight')
     await render(); await click('🤖 AI 寫總結')
     await act(async () => {
-      claimDeviceFor(B); seed('B task')
+      discardLocalForNewOwner(B); seed('B task')
       window.dispatchEvent(new StorageEvent('storage', { key: 'ppl:owner', oldValue: A, newValue: B }))
     })
     expect(container.textContent).toBe(BLOCKED_STATUS)

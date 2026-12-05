@@ -9,14 +9,14 @@
     "preview": "vite preview",
     "build:ios": "CAP_BUILD=1 vite build && cap sync ios",
     "test": "vitest run",
-    "test:db": "node scripts/journal-resource-limits-test.mjs",
+    "test:db": "node scripts/journal-resource-limits-test.mjs && node scripts/agent-token-limits-test.mjs && node --test scripts/cas-migrations.test.mjs && node scripts/ai-usage-cascade.test.mjs && node scripts/activation-classroom.test.mjs",
     "test:keys": "node scripts/journal-key-namespace-test.mjs",
     "test:security:db": "node scripts/journal-attacker-boundary-test.mjs",
     "test:notion": "node scripts/notion-security-test.mjs",
     "test:watch": "vitest",
     "lint": "eslint .",
     "test:security:ai-budget": "node scripts/ai-proxy-budget-test.mjs",
-    "test:ops": "node --test scripts/public-health-probe.test.mjs",
+    "test:ops": "node --test scripts/public-health-probe.test.mjs scripts/activation-preflight.test.mjs scripts/deploy-order.test.mjs scripts/native-ink-bridge.test.mjs && bash scripts/db-check-signup.test.sh && bash scripts/ship-gate-db.test.sh",
     "ship:gate": "bash scripts/ship-gate.sh",
     "ship:ack": "bash scripts/ship-gate.sh --ack",
     "db:check": "bash scripts/db-check.sh",
@@ -51,5 +51,8 @@
   },
   "engines": {
     "node": ">=22.12.0"
+  },
+  "overrides": {
+    "tar": "^8.1.3"
   }
 }

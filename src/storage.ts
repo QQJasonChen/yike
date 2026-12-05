@@ -17,7 +17,19 @@ import {
   emptyWeek,
   emptyYear,
 } from './types'
-import { STORE_AUTH, STORE_BACKUPS, idbAvailable, idbClear, idbDelete, idbGet, idbKeys, idbSet } from './idb'
+import { STORE_AUTH, STORE_BACKUPS, deleteOwnerArchives, idbAvailable, idbClear, idbDelete, idbGet, idbKeys, idbSet } from './idb'
+
+export const isQuotaError = (e: unknown): boolean => {
+  if (!(e instanceof Error) && !(typeof DOMException !== 'undefined' && e instanceof DOMException)) return false
+  const err = e as { name?: string; code?: number; message?: string }
+  return (
+    err.name === 'QuotaExceededError' ||
+    err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    err.code === 22 ||
+    err.code === 1014 ||
+    /quota/i.test(err.message ?? '')
+  )
+}
 
 const DAY_PREFIX = 'pp:day:'
 const WEEK_PREFIX = 'pp:week:'
@@ -760,6 +772,7 @@ export const dismissConflict = (id: string): void => localStorage.removeItem(id)
  *  沒有任何理由順手刪使用者的日記。想清空的人有「清空這台裝置」那顆按鈕。
  */
 export const clearCloudSessionArtifacts = (): void => {
+  clearIntegrationCredentials()
   clearSupabaseTokens()
   localStorage.removeItem(CLOUD_BOUND_KEY)
 }
@@ -784,6 +797,44 @@ export const clearAllLocalData = (): Promise<void> => {
     idbClear(STORE_BACKUPS).catch(() => {}),
     idbClear(STORE_AUTH).catch(() => {}),
   ]).then(() => {})
+}
+
+const ARCHIVE_ERASE_PREFIX = 'ppl:eraseArchive:'
+
+async function eraseDeletedArchive(uid: string): Promise<void> {
+  if (!idbAvailable()) return
+  await archiving
+  await deleteOwnerArchives(uid)
+  localStorage.removeItem(ARCHIVE_ERASE_PREFIX + uid)
+}
+
+export async function retryDeletedAccountArchives(): Promise<void> {
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith(ARCHIVE_ERASE_PREFIX)) await eraseDeletedArchive(key.slice(ARCHIVE_ERASE_PREFIX.length))
+  }
+}
+
+export const clearDeletedAccountData = async (uid: string): Promise<void> => {
+  if (!uid) throw new Error('刪帳回應缺少帳號識別')
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith(BACKUP_PREFIX) && !key.startsWith(CONFLICT_PREFIX)) continue
+    const raw = localStorage.getItem(key)
+    if (!raw) continue
+    const owned = key.startsWith(BACKUP_PREFIX) ? parseBackup(raw)?.owner :
+      parseConflict(raw).owner
+    if (owned === uid) localStorage.removeItem(key)
+  }
+  const last = read<Record<string, string>>(LAST_BACKUP_KEY)
+  if (last && uid in last) {
+    delete last[uid]
+    localStorage.setItem(LAST_BACKUP_KEY, JSON.stringify(last))
+  }
+  if (getDataOwner() === uid) clearForLogout()
+  // A deleted cloud account cannot log back in to retry a transient IDB error.
+  // Keep the UID-only receipt until its archive transaction commits.
+  try { localStorage.setItem(ARCHIVE_ERASE_PREFIX + uid, '1') } catch { /* still try the deletion now */ }
+  try { await eraseDeletedArchive(uid) }
+  catch { throw new Error('雲端帳號已刪除，裝置封存區暫時無法清理。請重新開啟手帳重試。') }
 }
 
 /** Actual app writers: user records/preferences plus harmless legacy fixed flags.
@@ -884,7 +935,8 @@ const validateDataEntry = (key: string, value: unknown): void => {
           optional(t, 'completed', (v) => typeof v === 'boolean') &&
           optional(t, 'grove', (v) => Array.isArray(v) && v.every(finiteNumber)))) ||
         !optional(value, 'blocks', (x) => Array.isArray(x) && x.every((b) => isRecord(b) && typeof b.text === 'string' && finiteNumber(b.start) && finiteNumber(b.end) &&
-          ['id','color','note'].every((k) => optional(b, k, (v) => typeof v === 'string')) &&
+          optional(b, 'id', (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v)) &&
+          ['color','note'].every((k) => optional(b, k, (v) => typeof v === 'string')) &&
           optional(b, 'taskIndex', (v) => v === null || finiteNumber(v)) &&
           optional(b, 'notify', (v) => typeof v === 'boolean') && optional(b, 'notifyLead', finiteNumber))) ||
         !optional(value, 'answers', stringMap) ||
@@ -1437,6 +1489,7 @@ export const archiveLocalBackups = (): Promise<number> => {
           bytes: raw.length,
           at: Date.now(),
         }
+        if (localStorage.getItem(k) !== raw) continue
         await idbSet(STORE_BACKUPS, id, rec)
         const back = await idbGet<ArchivedBackup>(STORE_BACKUPS, id)
         if (!isArchivedBackup(back) || back.raw !== raw) continue // 讀回不一致：本機那份留著
@@ -1472,9 +1525,10 @@ export const claimArchivedBackups = async (): Promise<void> => {
       const parsed = parseBackup(rec.raw)
       if (!parsed || parsed.owner !== null) continue
       const raw = JSON.stringify({ __yike: 2, owner: uid, data: parsed.data })
+      if (getDataOwner() !== uid) return
       await idbSet(STORE_BACKUPS, id, { ...rec, raw, owner: uid, bytes: raw.length })
     }
-    localStorage.removeItem(ARCHIVE_CLAIM_PENDING)
+    if (localStorage.getItem(ARCHIVE_CLAIM_PENDING) === uid) localStorage.removeItem(ARCHIVE_CLAIM_PENDING)
     notifyBackupChange()
   } catch { /* 待辦旗標留著，下次啟動再試 */ }
 }
@@ -1534,6 +1588,7 @@ export const dailyBackupToArchive = async (todayKey: string): Promise<boolean> =
     let id = backupId(todayKey, owner)
     const existing = await idbGet<ArchivedBackup>(STORE_BACKUPS, id)
     if (isArchivedBackup(existing) && existing.legacy) id = backupId(todayKey + '#local', owner)
+    if (getDataOwner() !== owner) return false
     const rec: ArchivedBackup = { raw, owner, legacy: false, keys: Object.keys(blob.data).length, bytes: raw.length, at: Date.now() }
     await idbSet(STORE_BACKUPS, id, rec)
     const back = await idbGet<ArchivedBackup>(STORE_BACKUPS, id)
@@ -1592,9 +1647,10 @@ export const setDataOwner = (uid: string) => localStorage.setItem(OWNER_KEY, uid
 export const localDataCount = (): number => allDataKeys().length
 
 /** An explicit journal merge transfers content, never the previous account's integrations. */
-const clearPreviousAccountIntegrations = (): void => {
-  for (const key of [OPENAI_KEY_KEY, OPENAI_MODEL_KEY, INTEGRATIONS_KEY, SYNC_KEY, 'ppl:timer'])
+export const clearIntegrationCredentials = (): void => {
+  for (const key of [OPENAI_KEY_KEY, OPENAI_MODEL_KEY, INTEGRATIONS_KEY, SYNC_KEY])
     localStorage.removeItem(key)
+  window.dispatchEvent(new Event('yike:credentials-cleared'))
 }
 
 /** 放棄這台裝置的本機資料改用雲端那份。先存一份快照再清，才有得後悔。 */
@@ -1620,7 +1676,8 @@ export const discardLocalForNewOwner = (uid: string): void => {
   // Notion token 一併清掉。留著的話新使用者按「送到 Notion」，日記會送進
   // 上一個人的 workspace（Codex 互審第 6 輪 P1-4）。
   // 計時狀態也是上一個人的：會顯示他的任務名稱，完成後還會寫進新使用者的今天。
-  clearPreviousAccountIntegrations()
+  clearIntegrationCredentials()
+  localStorage.removeItem('ppl:timer')
   // 未處理的衝突副本屬於上一個人，不能留給接手的人看
   for (const c of listConflicts()) localStorage.removeItem(c.id)
   setDataOwner(uid)
@@ -1629,9 +1686,10 @@ export const discardLocalForNewOwner = (uid: string): void => {
 /** 無主裝置被帳號認領（同一個人第一次登入）：把他自己的快照與副本一起轉過去。 */
 export const claimDeviceFor = (uid: string): void => {
   const before = getDataOwner()
+  if (before !== null && before !== uid) throw new Error('device-owner-mismatch')
   if (before === null && (!stampLegacyConflictOwners() || !quarantineLegacyBackups()))
     throw new Error('舊副本隔離標記存不下，沒有變更資料歸屬；請先釋放儲存空間')
-  if (before !== null && before !== uid) clearPreviousAccountIntegrations()
+  if (before !== uid) clearIntegrationCredentials()
   setDataOwner(uid)
   if (before !== null) return
   // 已搬到 IndexedDB 的純本機快照也要跟著轉給這個帳號（非同步；中斷時下次啟動重跑）
@@ -1683,6 +1741,7 @@ export const clearForLogout = (): void => {
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i)
     if (!k) continue
+    if (k.startsWith(ARCHIVE_ERASE_PREFIX)) continue
     if (k.startsWith(BACKUP_PREFIX) || k === LAST_BACKUP_KEY) continue // 備份留著
     // 衝突副本是「另一台裝置那個版本」的唯一一份救援，而且不在每日快照裡。
     // 登出把它刪掉＝那個版本永久消失（Codex 互審第 6 輪 P0-4）。它們綁 owner，留著不會外洩。

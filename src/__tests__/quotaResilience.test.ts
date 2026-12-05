@@ -230,3 +230,38 @@ describe('本機空間用量', () => {
     expect(u.ratio).toBeCloseTo(u.chars / LOCAL_SOFT_LIMIT_CHARS)
   })
 })
+
+it('R2-A3 deleting B keeps both restorable A backups and the A conflict', async () => {
+  const A = 'owner-A', B = 'owner-B'
+  for (const owner of [A, B]) fillWithBackups(owner, 1, 200)
+  await archiveLocalBackups()
+  for (const owner of [A, B]) {
+    setDataOwner(owner)
+    fillWithBackups(owner, 2, 200)
+    localStorage.setItem('ppl:conflict:' + owner, JSON.stringify({ __yike: 2, owner, value: 'sample' }))
+  }
+  const { clearDeletedAccountData, restoreBackup } = await import('../storage')
+  await clearDeletedAccountData(B)
+  expect(localStorage.getItem('pp:bk:2026-11-02#' + B)).toBeNull()
+  expect(localStorage.getItem('ppl:conflict:' + B)).toBeNull()
+  expect(localStorage.getItem('ppl:conflict:' + A)).toBeTruthy()
+  expect(await idbKeys(STORE_BACKUPS)).toEqual(['2026-11-01#' + A])
+  setDataOwner(A)
+  restoreBackup('2026-11-02#' + A)
+  expect(localStorage.getItem('pp:day:2026-11-02')).toContain('xxx')
+  await restoreArchivedBackup('2026-11-01#' + A)
+  expect(localStorage.getItem('pp:day:2026-11-01')).toContain('xxx')
+})
+
+it('R2-A3 retries an interrupted archive deletion after another owner signs in', async () => {
+  setDataOwner(UID)
+  fillWithBackups(UID, 1, 200); fillWithBackups('owner-A', 1, 200)
+  await archiveLocalBackups()
+  vi.spyOn(idb, 'deleteOwnerArchives').mockRejectedValueOnce(new Error('archive temporarily locked'))
+  const storage = await import('../storage')
+  await expect(storage.clearDeletedAccountData(UID)).rejects.toThrow()
+  setDataOwner('owner-A')
+  await storage.retryDeletedAccountArchives()
+  expect(await idbKeys(STORE_BACKUPS)).toEqual(['2026-11-01#owner-A'])
+  expect(storage.getDataOwner()).toBe('owner-A')
+})

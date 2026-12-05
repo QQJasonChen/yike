@@ -10,9 +10,11 @@ import {
   clearGate,
   clearCloudSessionArtifacts,
   claimDeviceFor,
+  clearIntegrationCredentials,
   deviceId,
   getDataOwner,
   isGated,
+  isQuotaError,
   isSyncDataKey,
   isSyncDataValue,
   isSyncTimestamp,
@@ -79,6 +81,13 @@ export const uploadErrorMessage = (error: { message: string }): string => {
 }
 
 /** 用 Gumroad 序號自動開通帳號（付費自動開通），成功後直接登入 */
+async function signInWithPassword(email: string, password: string) {
+  const db = await supa()
+  const { data, error } = await db.auth.signInWithPassword({ email, password })
+  if (!error && data?.user && data.user.id !== getDataOwner()) clearIntegrationCredentials()
+  return error
+}
+
 export const activateLicense = async (
   licenseKey: string,
   email: string,
@@ -91,15 +100,13 @@ export const activateLicense = async (
   })
   const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
   if (!res.ok || !body.ok) throw new Error(body.error ?? `開通失敗（${res.status}）`)
-  const db = await supa()
-  const { error } = await db.auth.signInWithPassword({ email, password })
+  const error = await signInWithPassword(email, password)
   if (error) throw new Error('帳號已開通，但自動登入失敗——請直接用帳密登入')
 }
 
 /** 既有帳號登入。新帳號須另走持有購買序號的開通流程。 */
 export const signInOrUp = async (email: string, password: string): Promise<'in' | 'up'> => {
-  const db = await supa()
-  const { error } = await db.auth.signInWithPassword({ email, password })
+  const error = await signInWithPassword(email, password)
   if (!error) return 'in'
   if (!/invalid login credentials/i.test(error.message)) throw new Error(error.message)
   throw new Error(
@@ -131,17 +138,19 @@ export const currentEmail = async (): Promise<string | null> => {
   return data.session?.user.email ?? null
 }
 
-export const signOut = async () => {
-  const { error } = await (await supa()).auth.signOut()
+export const signOut = async (scope?: 'local') => {
+  const { error } = await (await supa()).auth.signOut(scope ? { scope } : undefined)
   if (error) throw new Error(`登出失敗：${error.message}`)
 }
 
 /** 永久刪除帳號＋雲端資料（App Store 強制）。成功後呼叫端應清本機並重整。 */
-export const deleteAccount = async (): Promise<void> => {
+export const deleteAccount = async (confirmedEmail: string): Promise<string> => {
   const db = await supa()
   const { data: sess } = await db.auth.getSession()
   const token = sess.session?.access_token
-  if (!token) throw new Error('請先登入')
+  const user = sess.session?.user
+  if (!user || !token) throw new Error('請先登入')
+  if (user.email?.toLowerCase() !== confirmedEmail.trim().toLowerCase()) throw new Error('登入帳號已變更，請重新確認')
   const res = await fetch(`${SUPABASE_URL}/functions/v1/delete-account`, {
     method: 'POST',
     headers: {
@@ -152,7 +161,10 @@ export const deleteAccount = async (): Promise<void> => {
   })
   const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
   if (!res.ok || !body.ok) throw new Error(body.error ?? `刪除失敗（${res.status}）`)
-  await db.auth.signOut().catch(() => {})
+  if ((await db.auth.getSession()).data.session?.user.id === user.id) {
+    await db.auth.signOut({ scope: 'local' }).catch(() => {})
+  }
+  return user.id
 }
 
 interface Row {
@@ -167,6 +179,8 @@ export interface SyncResult {
   rejected: number
   conflicts: number
   held: number
+  unrestoredKeys?: string[]
+  oversizedKeys?: string[]
   ignored?: number // untrusted/unsupported download rows; never silently report a complete pull
 }
 
@@ -174,11 +188,20 @@ export interface SyncResult {
 export const syncStatusMessage = (result: SyncResult): string => {
   const pending = result.rejected + result.held
   const counts = `↓${result.pulled} ↑${result.pushed}`
+  const oversized = result.oversizedKeys?.map(k => k.replace(/^pp:day:/, '')).join('、')
+  const limit = oversized ? `；${oversized} 超過單筆上限，請先匯出備份或縮小內容` : ''
   const conflicts = result.conflicts ? `；保留 ${result.conflicts} 份雲端衝突副本，請到資料備份檢查` : ''
-  if (result.ignored) return `有 ${result.ignored} 筆同步資料格式未支援，已跳過並保留本機內容（${counts}）${pending ? `；尚有 ${pending} 筆未上傳` : ''}${conflicts}；請聯絡客服檢查`
+  if (result.unrestoredKeys?.length) {
+    const days = result.unrestoredKeys.filter(k => k.startsWith('pp:day:')).length
+    const others = result.unrestoredKeys.length - days
+    const remaining = pending ? `；尚有 ${pending} 筆未上傳` : ''
+    const skipped = result.ignored ? `；另有 ${result.ignored} 筆格式未支援` : ''
+    return `本機空間不足，${days} 天日記${others ? `及 ${others} 筆其他資料` : ''}未還原（${counts}）${remaining}${skipped}${conflicts}${limit}。雲端原稿仍在；請先在空間足夠的電腦完成同步並匯出備份，再釋放這台裝置的空間、按「立即同步」。`
+  }
+  if (result.ignored) return `有 ${result.ignored} 筆同步資料格式未支援，已跳過並保留本機內容（${counts}）${pending ? `；尚有 ${pending} 筆未上傳` : ''}${conflicts}${limit}；請聯絡客服檢查`
   return pending
-    ? `尚有 ${pending} 筆未上傳，資料仍在這台裝置（${counts}）${conflicts}`
-    : `已同步（${counts}）${conflicts}`
+    ? `尚有 ${pending} 筆未上傳，資料仍在這台裝置（${counts}）${conflicts}${limit}`
+    : `已同步（${counts}）${conflicts}${limit}`
 }
 
 /** 雙向同步：回傳實際落地、接受、拒絕與保留副本的筆數。 */
@@ -187,6 +210,10 @@ export const syncStatusMessage = (result: SyncResult): string => {
 // 清掉 dirty → A 的舊 upsert 後落庫。伺服器留下 revision 1，而 revision 2 已經
 // 沒有 dirty 可以重推，那筆編輯就永遠消失了。版號只保護「單一請求期間又編輯」，
 // 保護不了兩個請求交錯（Codex 互審第 2 輪 P1）。序列化最省事也最可靠。
+// Keep only key names for this account and session. A previously rejected day
+// retries alone, so normal batches stay cheap and a smaller edit can recover.
+let quotaOwner: string | null = null
+const isolatedKeys = new Set<string>()
 let syncChain: Promise<unknown> = Promise.resolve()
 let syncSlotTimeoutMs = 30_000
 /** 測試用：把「單次同步的上限」調短，免得單元測試真的等 30 秒。 */
@@ -245,7 +272,10 @@ const syncNowInner = async (opts?: {
   // onUnclaimed 的預設是 'claim'：既有 session 的背景同步照舊，不打擾現有使用者。
   // 「登入」這個動作才是風險點，UI 在那裡改傳 'reject'，由使用者親自決定要不要合併。
   const owner = getDataOwner()
-  if (owner && owner !== user.id) throw new Error('device-owner-mismatch')
+  if (owner && owner !== user.id) {
+    clearIntegrationCredentials()
+    throw new Error('device-owner-mismatch')
+  }
   if (!owner) {
     if (onUnclaimed === 'reject' && localDataCount() > 0)
       throw new Error('device-unclaimed-data')
@@ -310,6 +340,8 @@ const syncNowInner = async (opts?: {
   // 從此推不上去，dirty 永遠清不掉，而且畫面顯示同步成功。
   // 這比它要修的那個 bug 更嚴重（Codex 互審第 7 輪 P1-11，我判 P0）。
   const serverTsRaw: Record<string, string> = {}
+  const toRestore: Row[] = []
+  const unrestoredKeys: string[] = []
   let pulled = 0
   let conflicts = 0
   assertStillMine() // 先確認owner，連dirty搬遷也不能套到另一個人的裝置
@@ -354,23 +386,7 @@ const syncNowInner = async (opts?: {
     const localRaw = localStorage.getItem(r.key)
     const unchangedWhileWaiting = localRaw === (beforePull.get(r.key) ?? null)
     if (ts > localTs || (ts === localTs && unchangedWhileWaiting && JSON.stringify(r.value) !== localRaw)) {
-      writeFromCloud(r.key, r.value, ts, r.updated_at)
-      pulled++
-      // 畫面上開著的那一天必須跟著換。只寫 localStorage 而不通知 React，
-      // 使用者接下來打一個字就會用畫面上的舊 state 整包覆蓋剛拉下來的新版
-      //（Codex 互審第 6 輪 P0-3）。
-      if (r.key.startsWith('pp:day:'))
-        window.dispatchEvent(
-          new CustomEvent('yike:external-day-change', {
-            detail: { date: r.key.slice('pp:day:'.length) },
-          })
-        )
-      // 週／月／季／年的期間總結也一樣會被畫面上的舊 state 蓋回去。
-      // 原本只通知日檢視，週計畫背景更新後再編輯就整包覆蓋
-      //（Codex 互審第 7 輪 P0-5）。改成每個落地的 key 都通知。
-      window.dispatchEvent(
-        new CustomEvent(EXTERNAL_KEY_EVENT, { detail: { key: r.key } })
-      )
+      toRestore.push(r)
     }
   }
 
@@ -399,7 +415,7 @@ const syncNowInner = async (opts?: {
   // 由 trigger 比對「同一台裝置的版號是否倒退」，倒退就整筆不寫。
   const sentClientRev = Object.fromEntries(pushKeys.map((k) => [k, nextClientRev(k)]))
   const sentRaw = Object.fromEntries(pushKeys.map((k) => [k, localStorage.getItem(k)]))
-  const dev = deviceId()
+  const dev = pushKeys.length ? deviceId() : null
   const row = (k: string) => ({
     user_id: user.id,
     key: k,
@@ -425,78 +441,93 @@ const syncNowInner = async (opts?: {
   //    線上實測過：新版 insert 之後，舊版客戶端的更新被靜默丟掉。
   //    目前部署中的網頁版正是「不送這三個欄位」的舊版，所以這條會真的打到人。
   //    改成走 insert 就不會有任何哨兵落庫。
-  const knownKeys = pushKeys.filter((k) => serverTsRaw[k] !== undefined)
-  const freshKeys = pushKeys.filter((k) => serverTsRaw[k] === undefined)
+  if (quotaOwner !== user.id) { isolatedKeys.clear(); quotaOwner = user.id }
+  for (const key of isolatedKeys) if (!wanted.has(key)) isolatedKeys.delete(key)
+  const normalKeys = pushKeys.filter(k => !isolatedKeys.has(k))
+  const retryAlone = pushKeys.filter(k => isolatedKeys.has(k))
   let accepted = 0
-  let rejected = 0
-  const savedRows: { key: string; updated_at: string; client_rev?: number | string | null }[] = []
 
-  if (freshKeys.length) {
-    const { data: ins, error: insErr } = await withTimeout(
-      (signal) =>
-        db
-          .from('journal')
-          .insert(freshKeys.map(row))
-          .select('key,updated_at,client_rev')
-          .abortSignal(signal),
-      '上傳（新增）'
-    )
-    // 23505＝唯一鍵衝突，代表別台裝置在我 pull 之後也新增了同一個 key。
-    // 這不是錯誤，是「這一輪先讓對方贏」：dirty 留著，下一輪的 pull 會看到雲端那份，
-    // 走衝突副本的路，兩份都留下來。
-    // 其他錯誤（RLS、網路、格式）照舊往上丟，不能吞。
-    if (insErr && insErr.code !== '23505') throw new Error(uploadErrorMessage(insErr))
-    // 撞衝突就什麼都不做：不進 savedRows ⇒ markSynced 看到「有送出版號但沒回任何一列」
-    // 就會保留髒標記（第 5 輪 P0-1 立的規則）。rejected 由下面的
-    // `pushKeys.length - accepted` 統一算出來，這裡不要再累加（會被覆寫，是死碼）。
-    if (!insErr) savedRows.push(...((ins ?? []) as typeof savedRows))
-  }
-
-  if (knownKeys.length) {
-    const { data: saved, error: upErr } = await withTimeout(
-      (signal) =>
-        db
-          .from('journal')
-          .upsert(
-            knownKeys.map((k) => ({ ...row(k), base_updated_at: serverTsRaw[k] })),
-            { onConflict: 'user_id,key' }
-          )
-          .select('key,updated_at,client_rev')
-          .abortSignal(signal),
-      '上傳'
-    )
-    if (upErr) throw new Error(uploadErrorMessage(upErr))
-    savedRows.push(...((saved ?? []) as typeof savedRows))
-  }
-
-  if (pushKeys.length) {
-    // 用伺服器回傳的時間戳對齊本機 meta，並清掉髒標記。
-    // 沒有這一步，本機 meta 會停在客戶端時鐘，下次 pull 又會誤判。
-    // 帶上「送出當下的版號」：markSynced 只清版號沒變的 key，
-    // 推送期間又被編輯過的會保留標記，下次同步帶走。
-    //
-    // 回應回來時如果已經換人了，這些 key 屬於上一個人。照著清 dirty／寫 meta 的話
-    // 會把新帳號剛寫的髒標記刪掉，那一筆從此不會上傳（Codex 互審第 8 輪 P1-6）。
+  const oversizedKeys: string[] = []
+  async function upload(keys: string[], known: boolean): Promise<void> {
+    if (!keys.length) return
     assertStillMine()
-    const confirmedRows = savedRows.filter((r) => isSyncDataKey(r?.key) && isSyncTimestamp(r.updated_at) && sentClientRev[r.key] !== undefined &&
+    const { data, error } = await withTimeout(signal => {
+      const table = db.from('journal')
+      const query = known
+        ? table.upsert(keys.map(k => ({ ...row(k), base_updated_at: serverTsRaw[k] })), { onConflict: 'user_id,key' })
+        : table.insert(keys.map(row))
+      return query.select('key,updated_at,client_rev').abortSignal(signal)
+    }, '上傳')
+    assertStillMine()
+    if (error) {
+      if (error.message.includes('YIKE_JOURNAL_RECORD_LIMIT')) {
+        if (keys.length === 1) {
+          oversizedKeys.push(keys[0])
+          isolatedKeys.add(keys[0])
+        } else {
+          for (const key of keys) await upload([key], known)
+        }
+      } else if (known || error.code !== '23505') throw new Error(uploadErrorMessage(error))
+      return // A competing insert stays dirty until the next pull.
+    }
+
+    // Only acknowledge rows actually returned for this request, before starting
+    // the next upload. A later error or account switch cannot undo this commit.
+    const submitted = new Set(keys)
+    const confirmed = (data ?? []).filter(r => submitted.has(r?.key) && isSyncTimestamp(r.updated_at) &&
       (r.client_rev == null || Number(r.client_rev) === sentClientRev[r.key]))
-    markSynced(confirmedRows, pushedRevs, sentClientRev)
-    // 伺服器確認收下了，就不必再靠記憶體閘門保護（不清的話這個 key 在本次執行期間
-    // 每一次 pull 都會被當成髒的，雲端新版永遠只進副本）（第 8 輪 P1-5）。
-    for (const r of confirmedRows) {
-      // 閘門期間仍可編輯；回應只確認送出的版本，不能解除新版草稿的保護。
+    if (confirmed.length) markSynced(confirmed, pushedRevs, sentClientRev)
+    for (const r of confirmed) {
+      isolatedKeys.delete(r.key)
       if (localStorage.getItem(r.key) === sentRaw[r.key]) clearGate(r.key)
     }
-    // 回報「真的被接受幾筆」。被 trigger 擋下的不算——原本一律回 toPush.length，
-    // 使用者會看到「✓ 已同步 ↑3」然後以為換機安全，其實那幾筆還只在本機
-    //（Codex 互審第 6 輪 P1-2）。
-    accepted = confirmedRows.length
-    rejected = pushKeys.length - accepted
+    accepted += confirmed.length
   }
+  // Finish pending uploads before downloads can consume the remaining space
+  // needed for durable revisions and acknowledgements.
+  function restoreDownloaded() {
+    assertStillMine()
+    const pendingAfter = loadDirty()
+    for (const r of toRestore) {
+      if (pendingAfter[r.key] || isGated(r.key) ||
+          localStorage.getItem(r.key) !== (beforePull.get(r.key) ?? null)) continue
+      try {
+        writeFromCloud(r.key, r.value, Date.parse(r.updated_at), r.updated_at)
+      } catch (error) {
+        if (!isQuotaError(error)) throw error
+        unrestoredKeys.push(r.key)
+        continue
+      }
+      pulled++
+      // 畫面上開著的那一天必須跟著換。只寫 localStorage 而不通知 React，
+      // 使用者接下來打一個字就會用畫面上的舊 state 整包覆蓋剛拉下來的新版
+      //（Codex 互審第 6 輪 P0-3）。
+      if (r.key.startsWith('pp:day:'))
+        window.dispatchEvent(
+          new CustomEvent('yike:external-day-change', {
+            detail: { date: r.key.slice('pp:day:'.length) },
+          })
+        )
+      // 週／月／季／年的期間總結也一樣會被畫面上的舊 state 蓋回去。
+      // 原本只通知日檢視，週計畫背景更新後再編輯就整包覆蓋
+      //（Codex 互審第 7 輪 P0-5）。改成每個落地的 key 都通知。
+      window.dispatchEvent(
+        new CustomEvent(EXTERNAL_KEY_EVENT, { detail: { key: r.key } })
+      )
+    }
+  }
+  try {
+    await upload(normalKeys.filter(k => serverTsRaw[k] === undefined), false)
+    await upload(normalKeys.filter(k => serverTsRaw[k] !== undefined), true)
+    for (const key of retryAlone) await upload([key], serverTsRaw[key] !== undefined)
+  } finally {
+    restoreDownloaded()
+  }
+  const rejected = pushKeys.length - accepted
 
   // holdBack 的 key 沒送出去，所以不在 rejected 裡。不回報的話畫面會顯示
   // 「✓ 已同步」，而使用者剛寫的那一天其實兩邊都還沒對上（Codex 互審第 7 輪 P1-13）。
-  return { pulled, pushed: accepted, rejected, conflicts, held: holdBack.size, ...(ignored ? { ignored } : {}) }
+  return { pulled, pushed: accepted, rejected, conflicts, held: holdBack.size, ...(unrestoredKeys.length ? { unrestoredKeys } : {}), ...(oversizedKeys.length ? { oversizedKeys } : {}), ...(ignored ? { ignored } : {}) }
 }
 
 let pushTimer: ReturnType<typeof setTimeout> | null = null
@@ -536,13 +567,15 @@ export const startAutoSync = async (onChange?: (msg: string) => void): Promise<v
   try {
     // 首次 pull 加逾時保護：就算網路掛了也要在 8 秒內打開閘門，不讓本機寫入永遠卡住
     const result = await Promise.race([
-      syncNow(),
+      syncNow().then(result => {
+        onChange?.(syncStatusMessage(result))
+        return result
+      }),
       new Promise<never>((_, rej) => setTimeout(() => rej(new Error('sync-timeout')), 8000)),
     ])
     const { pulled } = result
-    onChange?.(syncStatusMessage(result))
     // 開站時拉到新資料 → 重新整理一次讓畫面吃到（防迴圈旗標）
-    if (pulled > 0 && !sessionStorage.getItem('pp:justSynced')) {
+    if (pulled > 0 && !result.unrestoredKeys?.length && !sessionStorage.getItem('pp:justSynced')) {
       sessionStorage.setItem('pp:justSynced', '1')
       openSyncGate()
       location.reload()

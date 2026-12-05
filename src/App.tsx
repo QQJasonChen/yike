@@ -26,6 +26,7 @@ import {
   autoBackup,
   archiveLocalBackups,
   claimArchivedBackups,
+  retryDeletedAccountArchives,
   dailyBackupToArchive,
   requestPersistentStorage,
   localUsage,
@@ -203,6 +204,7 @@ export default function App() {
     let alive = true
     void (async () => {
       const today = toDateKey(new Date())
+      await retryDeletedAccountArchives().catch(() => console.warn('本機封存清理將於下次重試'))
       await claimArchivedBackups()
       const ok = (await dailyBackupToArchive(today)) || autoBackup(today)
       await archiveLocalBackups().catch(() => 0)

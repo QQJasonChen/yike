@@ -7,7 +7,7 @@ try { await import('../activate/index.ts') } finally { Deno.serve = serve }
 const EMAIL = 'synthetic@example.invalid', UID = '00000000-0000-4000-8000-000000000001'
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status })
 const eq = (a: unknown, b: unknown) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`Synthetic assertion ${JSON.stringify(a)} != ${JSON.stringify(b)}`) }
-type Stage = 'rate' | 'gumroad' | 'create' | 'signin' | 'grant' | 'counter'
+type Stage = 'preflight' | 'rate' | 'gumroad' | 'create' | 'signin' | 'grant' | 'counter'
 async function scenario(task: (state: ReturnType<typeof stateFor>) => Promise<void>, stage?: Stage, mode = 'normal') {
   const get = Deno.env.get, fetcher = globalThis.fetch, log = console.error
   const state = stateFor(stage, mode)
@@ -19,8 +19,8 @@ function stateFor(faultStage?: Stage, mode = 'normal') {
   const s = { calls: [] as Stage[], redirects: [] as (string | undefined)[], authExists: faultStage === 'signin', ledger: false, increments: 0, cancelled: false, controller: new AbortController(), faulted: false, timeout: (() => {}) as () => void, fetcher: null! as typeof fetch }
   s.fetcher = async (input, init) => {
     const url = String(input), config = init as { body?: string; method?: string; redirect?: string } | undefined
-    if (!['/rest/v1/rpc/rate_limit_bump', '/auth/v1/admin/users', '/auth/v1/token?grant_type=password', '/rest/v1/rpc/license_activate_grant'].some(path => url === 'https://db.example.invalid' + path) && url !== 'https://api.gumroad.com/v2/licenses/verify') throw new Error('Unexpected route: real network and journal access forbidden')
-    const stage: Stage = url.includes('rate_limit_bump') ? 'rate' : url.includes('licenses/verify') ? new URLSearchParams(config?.body as string).get('increment_uses_count') === 'true' ? 'counter' : 'gumroad' : url.includes('/token?') ? 'signin' : url.includes('license_activate_grant') ? 'grant' : 'create'
+    if (!['/rest/v1/rpc/license_activation_available', '/rest/v1/rpc/rate_limit_bump', '/auth/v1/admin/users', '/auth/v1/token?grant_type=password', '/rest/v1/rpc/license_activate_grant'].some(path => url === 'https://db.example.invalid' + path) && url !== 'https://api.gumroad.com/v2/licenses/verify') throw new Error('Unexpected route: real network and journal access forbidden')
+    const stage: Stage = url.endsWith('/license_activation_available') ? 'preflight' : url.includes('rate_limit_bump') ? 'rate' : url.includes('licenses/verify') ? new URLSearchParams(config?.body as string).get('increment_uses_count') === 'true' ? 'counter' : 'gumroad' : url.includes('/token?') ? 'signin' : url.includes('license_activate_grant') ? 'grant' : 'create'
     if (config?.method === 'DELETE') throw new Error('Destructive compensation forbidden')
     s.calls.push(stage); s.redirects.push(config?.redirect)
     let value: unknown = true, status = 200
@@ -48,8 +48,8 @@ async function call(s: ReturnType<typeof stateFor>) {
   return response.status
 }
 Deno.test('before-boundary: every upstream fetch forbids redirects', () => scenario(async s => { eq(await call(s), 200); eq(s.redirects.every(x => x === 'error'), true) }))
-for (const stage of ['rate', 'gumroad', 'create', 'signin', 'grant'] as Stage[]) Deno.test(`before-boundary: actual oversized ${stage} JSON is unconfirmed`, () => scenario(async s => { eq(await call(s), 503); eq(s.increments, 0) }, stage, 'oversized'))
-for (const stage of ['rate', 'gumroad', 'create', 'signin', 'grant'] as Stage[]) Deno.test(`redirect ${stage} cannot advance to success or provider increment`, () => scenario(async s => { eq(await call(s), 503); eq(s.increments, 0) }, stage, 'redirect'))
+for (const stage of ['rate', 'gumroad', 'preflight', 'create', 'signin', 'grant'] as Stage[]) Deno.test(`before-boundary: actual oversized ${stage} JSON is unconfirmed`, () => scenario(async s => { eq(await call(s), 503); eq(s.increments, 0) }, stage, 'oversized'))
+for (const stage of ['rate', 'gumroad', 'preflight', 'create', 'signin', 'grant'] as Stage[]) Deno.test(`redirect ${stage} cannot advance to success or provider increment`, () => scenario(async s => { eq(await call(s), 503); eq(s.increments, 0) }, stage, 'redirect'))
 for (const stage of ['create', 'grant'] as Stage[]) Deno.test(`caller abort after ${stage} may commit but original password retry preserves account`, () => scenario(async s => {
   eq(await call(s), 503); eq(s.authExists, true); eq(s.increments, 0)
   s.controller = new AbortController(); eq(await call(s), 200); eq(s.authExists, true); eq(s.ledger, true); eq(s.increments, stage === 'grant' ? 0 : 1)
@@ -69,3 +69,5 @@ Deno.test('fetch that ignores abort is still bounded by the per-call deadline', 
 Deno.test('counter oversized JSON keeps committed grant successful and never blindly increments again', () => scenario(async s => {
   eq(await call(s), 200); eq(s.ledger, true); eq(s.increments, 1); eq(await call(s), 200); eq(s.increments, 1)
 }, 'counter', 'oversized'))
+
+Deno.test('C2 caller abort while reading preflight stops before Auth', () => scenario(async s => { eq(await call(s), 503); eq(s.cancelled, true); eq(s.authExists, false) }, 'preflight', 'body-hang'))

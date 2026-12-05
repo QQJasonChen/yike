@@ -25,10 +25,19 @@ public class WidgetBridgePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("缺 snapshot")
             return
         }
+        let clearAccountState = call.getBool("clearAccountState") == true
+        if clearAccountState {
+            // Clear even if the optional Screen Time feature or App Group is unavailable.
+            UserDefaults.standard.removeObject(forKey: "yike.focuslock.selection")
+        }
         guard let defaults = UserDefaults(suiteName: Self.appGroup) else {
             // App Group 還沒在 Xcode 勾（widget 未組裝）——不算錯，靜默成功讓 JS 不重試
             call.resolve()
             return
+        }
+        if clearAccountState {
+            defaults.removeObject(forKey: Self.queueKey)
+            defaults.removeObject(forKey: Self.openIntentKey)
         }
         defaults.set(snapshot, forKey: Self.snapshotKey)
         if #available(iOS 14.0, *) {
