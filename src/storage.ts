@@ -17,7 +17,7 @@ import {
   emptyWeek,
   emptyYear,
 } from './types'
-import { STORE_AUTH, STORE_BACKUPS, idbAvailable, idbClear, idbDelete, idbGet, idbKeys, idbSet } from './idb'
+import { STORE_AUTH, STORE_BACKUPS, deleteOwnerArchives, idbAvailable, idbClear, idbDelete, idbGet, idbKeys, idbSet } from './idb'
 
 const DAY_PREFIX = 'pp:day:'
 const WEEK_PREFIX = 'pp:week:'
@@ -787,6 +787,44 @@ export const clearAllLocalData = (): Promise<void> => {
   ]).then(() => {})
 }
 
+const ARCHIVE_ERASE_PREFIX = 'ppl:eraseArchive:'
+
+async function eraseDeletedArchive(uid: string): Promise<void> {
+  if (!idbAvailable()) return
+  await archiving
+  await deleteOwnerArchives(uid)
+  localStorage.removeItem(ARCHIVE_ERASE_PREFIX + uid)
+}
+
+export async function retryDeletedAccountArchives(): Promise<void> {
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith(ARCHIVE_ERASE_PREFIX)) await eraseDeletedArchive(key.slice(ARCHIVE_ERASE_PREFIX.length))
+  }
+}
+
+export const clearDeletedAccountData = async (uid: string): Promise<void> => {
+  if (!uid) throw new Error('刪帳回應缺少帳號識別')
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith(BACKUP_PREFIX) && !key.startsWith(CONFLICT_PREFIX)) continue
+    const raw = localStorage.getItem(key)
+    if (!raw) continue
+    const owned = key.startsWith(BACKUP_PREFIX) ? parseBackup(raw)?.owner :
+      parseConflict(raw).owner
+    if (owned === uid) localStorage.removeItem(key)
+  }
+  const last = read<Record<string, string>>(LAST_BACKUP_KEY)
+  if (last && uid in last) {
+    delete last[uid]
+    localStorage.setItem(LAST_BACKUP_KEY, JSON.stringify(last))
+  }
+  if (getDataOwner() === uid) clearForLogout()
+  // A deleted cloud account cannot log back in to retry a transient IDB error.
+  // Keep the UID-only receipt until its archive transaction commits.
+  try { localStorage.setItem(ARCHIVE_ERASE_PREFIX + uid, '1') } catch { /* still try the deletion now */ }
+  try { await eraseDeletedArchive(uid) }
+  catch { throw new Error('雲端帳號已刪除，裝置封存區暫時無法清理。請重新開啟手帳重試。') }
+}
+
 /** Actual app writers: user records/preferences plus harmless legacy fixed flags.
  * No credentials, metadata, owner, device state, backup/conflict or unknown namespaces. */
 const validCalendarDate = (year: number, month: number, day = 1): boolean => {
@@ -1439,6 +1477,7 @@ export const archiveLocalBackups = (): Promise<number> => {
           bytes: raw.length,
           at: Date.now(),
         }
+        if (localStorage.getItem(k) !== raw) continue
         await idbSet(STORE_BACKUPS, id, rec)
         const back = await idbGet<ArchivedBackup>(STORE_BACKUPS, id)
         if (!isArchivedBackup(back) || back.raw !== raw) continue // 讀回不一致：本機那份留著
@@ -1474,9 +1513,10 @@ export const claimArchivedBackups = async (): Promise<void> => {
       const parsed = parseBackup(rec.raw)
       if (!parsed || parsed.owner !== null) continue
       const raw = JSON.stringify({ __yike: 2, owner: uid, data: parsed.data })
+      if (getDataOwner() !== uid) return
       await idbSet(STORE_BACKUPS, id, { ...rec, raw, owner: uid, bytes: raw.length })
     }
-    localStorage.removeItem(ARCHIVE_CLAIM_PENDING)
+    if (localStorage.getItem(ARCHIVE_CLAIM_PENDING) === uid) localStorage.removeItem(ARCHIVE_CLAIM_PENDING)
     notifyBackupChange()
   } catch { /* 待辦旗標留著，下次啟動再試 */ }
 }
@@ -1536,6 +1576,7 @@ export const dailyBackupToArchive = async (todayKey: string): Promise<boolean> =
     let id = backupId(todayKey, owner)
     const existing = await idbGet<ArchivedBackup>(STORE_BACKUPS, id)
     if (isArchivedBackup(existing) && existing.legacy) id = backupId(todayKey + '#local', owner)
+    if (getDataOwner() !== owner) return false
     const rec: ArchivedBackup = { raw, owner, legacy: false, keys: Object.keys(blob.data).length, bytes: raw.length, at: Date.now() }
     await idbSet(STORE_BACKUPS, id, rec)
     const back = await idbGet<ArchivedBackup>(STORE_BACKUPS, id)
@@ -1688,6 +1729,7 @@ export const clearForLogout = (): void => {
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i)
     if (!k) continue
+    if (k.startsWith(ARCHIVE_ERASE_PREFIX)) continue
     if (k.startsWith(BACKUP_PREFIX) || k === LAST_BACKUP_KEY) continue // 備份留著
     // 衝突副本是「另一台裝置那個版本」的唯一一份救援，而且不在每日快照裡。
     // 登出把它刪掉＝那個版本永久消失（Codex 互審第 6 輪 P0-4）。它們綁 owner，留著不會外洩。

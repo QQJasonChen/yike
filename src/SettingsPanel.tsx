@@ -33,6 +33,7 @@ import {
   BackupMeta,
   allDataKeys,
   clearAllLocalData,
+  clearDeletedAccountData,
   clearSupabaseTokens,
   daysSinceExport,
   discardLocalForNewOwner,
@@ -394,7 +395,7 @@ export default function SettingsPanel({ settings, onSettingsChange, onClose }: P
                         style={{ color: 'var(--terra)' }}
                         onClick={() => {
                           const typed = prompt(
-                            '永久刪除會移除帳號、目前雲端記錄與這台裝置資料，無法用原帳號登入。歷史加密備份、其他裝置與你另存的檔案不會因此立刻消失。\n\n若確定，請輸入你的 Email 以確認刪除：'
+                            '永久刪除會移除帳號、目前雲端記錄與此帳號在這台裝置的資料和備份，無法用原帳號登入。歷史加密備份、其他裝置與你另存的檔案不會因此立刻消失。\n\n若確定，請輸入你的 Email 以確認刪除：'
                           )
                           if (typed == null) return
                           if (typed.trim().toLowerCase() !== (cloudUser ?? '').toLowerCase()) {
@@ -402,10 +403,14 @@ export default function SettingsPanel({ settings, onSettingsChange, onClose }: P
                             return
                           }
                           cloudAct(async () => {
-                            await deleteAccount()
+                            const deleted = await deleteAccount(typed)
+                            clearUnsavedDrafts(deleted)
+                            await clearDeletedAccountData(deleted)
+                            if (getDataOwner() !== null) {
+                              setCloudMsg('已刪除該帳號及其本機備份。')
+                              return
+                            }
                             stopAutoSync()
-                            clearUnsavedDrafts()
-                            await clearAllLocalData()
                             await cancelAllNotifications()
                             await clearWidgetSnapshot()
                             location.reload()

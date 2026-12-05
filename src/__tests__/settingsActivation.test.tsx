@@ -11,10 +11,10 @@ vi.mock('../cloud', async () => ({
   ...(await vi.importActual<typeof import('../cloud')>('../cloud')),
   activateWithCode: h.activate, cloudEnabled: () => true,
   currentEmail: h.email, currentUserId: h.uid,
-  deleteAccount: vi.fn(), signInOrUp: h.login, signOut: h.logout,
+  deleteAccount: vi.fn().mockResolvedValue('synthetic-owner'), signInOrUp: h.login, signOut: h.logout,
   startAutoSync: h.start, stopAutoSync: vi.fn(), syncNow: h.sync,
 }))
-vi.mock('../notify', () => ({ notify: { available: () => false } }))
+vi.mock('../notify', () => ({ cancelAllNotifications: vi.fn(), notify: { available: () => false } }))
 vi.mock('../focusLock', () => ({ focusLock: { available: () => false } }))
 vi.mock('../IapPanel', () => ({ default: () => null }))
 
@@ -289,4 +289,16 @@ it('R2-A1 mismatched login keeps the original journal and returns to original-ac
   expect(loadDay('2026-09-01').tasks[0].text).toBe('A journal')
   expect(container.textContent).toContain('原帳號')
   expect(button('登入')).toBeDefined()
+})
+
+it('R2-A3 account deletion in Settings retains the other owner backup', async () => {
+  setDataOwner('owner-A'); saveDay('2026-09-01', testDay('A original')); autoBackup('2026-09-01')
+  setDataOwner('synthetic-owner'); saveDay('2026-09-01', testDay('B original')); autoBackup('2026-09-01', true)
+  h.email.mockResolvedValue('qa@example.com')
+  vi.spyOn(window, 'prompt').mockReturnValue('qa@example.com')
+  await render(); await act(async () => button('永久刪除帳號').click())
+  expect(getDataOwner()).toBeNull()
+  setDataOwner('owner-A')
+  expect(listBackups()).toHaveLength(1)
+  expect(exportBackupAsFile(listBackups()[0].id)).toContain('A original')
 })

@@ -143,11 +143,13 @@ export const signOut = async (scope?: 'local') => {
 }
 
 /** 永久刪除帳號＋雲端資料（App Store 強制）。成功後呼叫端應清本機並重整。 */
-export const deleteAccount = async (): Promise<void> => {
+export const deleteAccount = async (confirmedEmail: string): Promise<string> => {
   const db = await supa()
   const { data: sess } = await db.auth.getSession()
   const token = sess.session?.access_token
-  if (!token) throw new Error('請先登入')
+  const user = sess.session?.user
+  if (!user || !token) throw new Error('請先登入')
+  if (user.email?.toLowerCase() !== confirmedEmail.trim().toLowerCase()) throw new Error('登入帳號已變更，請重新確認')
   const res = await fetch(`${SUPABASE_URL}/functions/v1/delete-account`, {
     method: 'POST',
     headers: {
@@ -158,7 +160,10 @@ export const deleteAccount = async (): Promise<void> => {
   })
   const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
   if (!res.ok || !body.ok) throw new Error(body.error ?? `刪除失敗（${res.status}）`)
-  await db.auth.signOut().catch(() => {})
+  if ((await db.auth.getSession()).data.session?.user.id === user.id) {
+    await db.auth.signOut({ scope: 'local' }).catch(() => {})
+  }
+  return user.id
 }
 
 interface Row {
