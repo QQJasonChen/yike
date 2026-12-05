@@ -884,7 +884,8 @@ const validateDataEntry = (key: string, value: unknown): void => {
           optional(t, 'completed', (v) => typeof v === 'boolean') &&
           optional(t, 'grove', (v) => Array.isArray(v) && v.every(finiteNumber)))) ||
         !optional(value, 'blocks', (x) => Array.isArray(x) && x.every((b) => isRecord(b) && typeof b.text === 'string' && finiteNumber(b.start) && finiteNumber(b.end) &&
-          ['id','color','note'].every((k) => optional(b, k, (v) => typeof v === 'string')) &&
+          optional(b, 'id', (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v)) &&
+          ['color','note'].every((k) => optional(b, k, (v) => typeof v === 'string')) &&
           optional(b, 'taskIndex', (v) => v === null || finiteNumber(v)) &&
           optional(b, 'notify', (v) => typeof v === 'boolean') && optional(b, 'notifyLead', finiteNumber))) ||
         !optional(value, 'answers', stringMap) ||
