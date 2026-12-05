@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Habit Data Seeder</title>
+    <meta charset="UTF-8">
+</head>
+<body>
+    <h1>Habit Test Data Seeder</h1>
+    <p>This will create sample habit data for testing.</p>
+    <button onclick="seedData()">Seed Habit Data</button>
+    <button onclick="clearData()">Clear All Data</button>
+    <pre id="log"></pre>
+
+    <script>
+        function log(msg) {
+            document.getElementById('log').textContent += msg + '\n';
+        }
+
+        function toDateKey(date) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function addDays(dateKey, n) {
+            const [y, m, d] = dateKey.split('-').map(Number);
+            const date = new Date(y, m - 1, d);
+            date.setDate(date.getDate() + n);
+            return toDateKey(date);
+        }
+
+        function seedData() {
+            document.getElementById('log').textContent = '';
+            
+            // Set up habits in settings
+            const settings = JSON.parse(localStorage.getItem('pp:settings') || '{}');
+            settings.habits = ['運動', '閱讀', '冥想'];
+            localStorage.setItem('pp:settings', JSON.stringify(settings));
+            log('✓ 設定習慣清單：運動、閱讀、冥想');
+
+            const today = toDateKey(new Date());
+            
+            // Create 30 days of data
+            for (let i = -29; i <= 0; i++) {
+                const dayKey = addDays(today, i);
+                const day = {
+                    tasks: Array(5).fill(null).map(() => ({ text: '', target: null, done: 0, actual: null, completed: false })),
+                    blocks: [],
+                    answers: {},
+                    mood: null,
+                    score: null,
+                    habit: false,
+                    habitsDone: {}
+                };
+
+                // 運動：連續 7 天，然後中斷 3 天，再連續 5 天，總共 20 次
+                // 目前連續：5 天，最佳：7 天
+                if (i >= -6 && i <= 0) {
+                    day.habitsDone['運動'] = true;
+                } else if (i >= -16 && i <= -10) {
+                    day.habitsDone['運動'] = true;
+                } else if (i >= -25 && i <= -18) {
+                    day.habitsDone['運動'] = true;
+                }
+
+                // 閱讀：每隔一天，共 15 次
+                // 今天有做，所以連續 1 天
+                if (Math.abs(i) % 2 === 0) {
+                    day.habitsDone['閱讀'] = true;
+                }
+
+                // 冥想：前 10 天每天做，然後停止
+                // 目前連續：0 天，最佳：10 天
+                if (i >= -29 && i <= -20) {
+                    day.habitsDone['冥想'] = true;
+                }
+
+                localStorage.setItem(`pp:day:${dayKey}`, JSON.stringify(day));
+            }
+            
+            log('✓ 建立 30 天的習慣記錄');
+            log('');
+            log('運動：累積 20 次，目前連續 7 天，最佳 7 天');
+            log('閱讀：累積 15 次，目前連續 1 天，最佳 1 天');
+            log('冥想：累積 10 次，目前連續 0 天，最佳 10 天');
+            log('');
+            log('✓ 完成！請重新載入主應用程式以查看結果');
+        }
+
+        function clearData() {
+            const keys = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.startsWith('pp:')) {
+                    keys.push(key);
+                }
+            }
+            keys.forEach(k => localStorage.removeItem(k));
+            document.getElementById('log').textContent = '✓ 清除所有資料';
+        }
+    </script>
+</body>
+</html>
