@@ -230,7 +230,7 @@ export default function DayView({
     }
     const saved = await saveBudgetedInk(key, data, change =>
       getDataOwner() === inkOwner && editEntry(change))
-    if (!saved) window.alert(`${dateKey} 的手寫未存入。請確認仍在同一天與同一帳號；若整天內容超過 400 KiB，請減少筆畫後再試。原紀錄仍保留。`)
+    if (!saved && !inkNative) window.alert(`${dateKey} 的手寫未存入。請確認仍在同一天與同一帳號；若整天內容超過 400 KiB，請減少筆畫後再試。原紀錄仍保留。`)
     return saved
   }
   const openInkFor = async (key: string) => {
@@ -242,9 +242,11 @@ export default function DayView({
     }
     if (inkNative) {
       // iPad 原生 PencilKit
-      const r = await ink.edit(cur?.fmt === 'pk' ? cur.drawing : undefined)
-      if (!r) return
-      await writeInk(key, r.png ? { png: r.png, drawing: r.drawing, fmt: 'pk' } : null)
+      try {
+        await ink.editAndSave(cur?.drawing, r => writeInk(key, { ...r, fmt: 'pk' }))
+      } catch {
+        window.alert('無法連接手寫編輯器，請重新開啟手寫。')
+      }
     } else {
       // 手機/桌機/iPad-Safari：web 畫布
       setInkTarget({ key, owner: inkOwner, date: dateKey })

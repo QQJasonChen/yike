@@ -10,6 +10,7 @@ public class InkPlugin: CAPPlugin, CAPBridgedPlugin {
     public let jsName = "Ink"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "available", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "finish", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "edit", returnType: CAPPluginReturnPromise),
     ]
 
@@ -17,24 +18,66 @@ public class InkPlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve(["available": UIDevice.current.userInterfaceIdiom == .pad])
     }
 
+    private var editor: InkEditorVC?
+    private var session: String?
+
     @objc func edit(_ call: CAPPluginCall) {
-        let drawingB64 = call.getString("drawing")
         DispatchQueue.main.async {
-            guard let presenter = self.bridge?.viewController else {
-                call.reject("無法取得畫面")
+            guard let id = call.getString("session"), let presenter = self.bridge?.viewController else {
+                call.reject("無法取得手寫畫面")
                 return
             }
-            let vc = InkEditorVC(drawingBase64: drawingB64)
-            vc.onDone = { png, drawing in
+            let vc: InkEditorVC
+            let retry = self.editor != nil
+            if let existing = self.editor {
+                guard self.session == id, !existing.view.isUserInteractionEnabled else {
+                    call.reject("已有手寫編輯器開啟")
+                    return
+                }
+                vc = existing
+            } else {
+                vc = InkEditorVC(drawingBase64: call.getString("drawing"))
+                self.editor = vc
+                self.session = id
+            }
+            vc.onDone = { [weak vc] png, drawing in
+                vc?.view.isUserInteractionEnabled = false
                 call.resolve(["png": png, "drawing": drawing, "cancelled": false])
             }
             vc.onCancel = {
+                self.editor = nil
+                self.session = nil
                 call.resolve(["cancelled": true])
             }
-            vc.modalPresentationStyle = .fullScreen
-            presenter.present(vc, animated: true)
+            if retry {
+                vc.view.isUserInteractionEnabled = true
+                let alert = UIAlertController(title: "手寫尚未存入", message: "草稿已留在畫布。請確認有筆跡，或減少筆畫後再按完成；要移除原稿請回手帳操作。", preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "繼續編輯", style: .default))
+                vc.present(alert, animated: true)
+            } else {
+                vc.modalPresentationStyle = .fullScreen
+                presenter.present(vc, animated: true)
+            }
         }
     }
+
+    @objc func finish(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let vc = self.editor, self.session == call.getString("session"),
+                  !vc.view.isUserInteractionEnabled else {
+                call.reject("手寫編輯階段已變更")
+                return
+            }
+            vc.dismiss(animated: true) {
+                vc.onDone = nil
+                vc.onCancel = nil
+                self.editor = nil
+                self.session = nil
+                call.resolve()
+            }
+        }
+    }
+
 }
 
 // 全螢幕 PencilKit 編輯器（自製工具列：顏色 + 筆/橡皮擦 + 清除，比系統 ToolPicker 在 modal 下更可靠）
@@ -177,6 +220,6 @@ class InkEditorVC: UIViewController {
             }
             pngB64 = png.base64EncodedString()
         }
-        dismiss(animated: true) { self.onDone?(pngB64, drawingB64) }
+        onDone?(pngB64, drawingB64)
     }
 }
