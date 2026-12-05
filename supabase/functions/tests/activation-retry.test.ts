@@ -152,3 +152,29 @@ Deno.test('A1 purchase-only receipt permits fresh account rollback', () => withS
   await call(403)
   eq(s.deletes, 1)
 }))
+
+Deno.test('C1 classroom admission and verified license quota', () => withState({}, async s => {
+  const limits: { k: string; cap: number; unverified_cap?: number }[] = []
+  const upstream = globalThis.fetch
+  globalThis.fetch = (input, init) => {
+    if (String(input).endsWith('/rate_limit_bump')) {
+      const limit = JSON.parse(String((init as { body?: string })?.body))
+      limits.push(limit)
+      if (limit.k === 'act:ip:192.0.2.1') return Promise.resolve(json(limit.cap >= 1001))
+    }
+    return upstream(input, init)
+  }
+  const known = request()
+  known.headers.set('cf-connecting-ip', '192.0.2.1')
+  eq((await handler(known)).status, 200)
+  await call(200)
+  const shared = limits.find(l => l.k === 'act:ip:192.0.2.1')!.cap
+  eq(shared >= 1000, true)
+  eq(limits.find(l => l.k === 'act:ip:192.0.2.1')?.unverified_cap, 40)
+  eq(limits.find(l => l.k === 'act:ip:unknown')?.unverified_cap, 400)
+  eq(limits.find(l => l.k === 'act:ip:unknown')!.cap > shared, true)
+  eq(limits.filter(l => /^act:license:[a-f0-9]{64}$/.test(l.k)).length, 2)
+  const expected = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('synthetic_license')))
+  eq(limits.some(l => l.k === 'act:license:' + Array.from(expected, b => b.toString(16).padStart(2, '0')).join('')), true)
+  eq(s.rpcCalls, 2)
+}))

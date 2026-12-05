@@ -6,7 +6,7 @@
 // 純邏輯（路由、白名單、日期檢查）在 logic.ts，deno test 測得到。
 //
 // 部署：Management API multipart（index.ts + logic.ts），verify_jwt=false——它自己驗 token。
-import { clientIp } from '../_shared/clientIp.ts'
+import { clientIp, ipCap } from '../_shared/clientIp.ts'
 import { SCHEMA, bearerOf, isReadableKey, paginate, parseRoute, sha256Hex } from './logic.ts'
 
 const CORS = {
@@ -55,7 +55,7 @@ Deno.serve(async (req) => {
       return false
     }
   }
-  if (!(await bump(`agent:ip:${ip}`, 600)))
+  if (!(await bump(`agent:ip:${ip}`, ipCap(ip, 600, 2400))))
     return json(429, { error: '太頻繁了，請稍後再試' })
 
   // ── 驗 token ──────────────────────────────────────────────
