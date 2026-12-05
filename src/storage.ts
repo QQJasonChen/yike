@@ -549,6 +549,58 @@ export const currentStreak = (todayKey: string): number => {
   return streak
 }
 
+/** 單一習慣的統計資料 */
+export interface HabitStats {
+  totalCount: number // 累積完成次數
+  currentStreak: number // 目前連續天數
+  bestStreak: number // 最佳連續天數
+}
+
+/** 計算單一習慣的統計資料（總次數、目前連續、最佳連續） */
+export const habitStats = (habitName: string, todayKey: string): HabitStats => {
+  const allDays = allDayKeys().sort() // 由舊到新
+  let totalCount = 0
+  let currentStreak = 0
+  let bestStreak = 0
+  let tempStreak = 0
+  
+  // 從最舊的記錄往新掃描
+  for (const dayKey of allDays) {
+    const day = loadDay(dayKey)
+    const done = day.habitsDone[habitName] === true
+    
+    if (done) {
+      totalCount++
+      tempStreak++
+      if (tempStreak > bestStreak) {
+        bestStreak = tempStreak
+      }
+    } else {
+      tempStreak = 0
+    }
+  }
+  
+  // 計算目前連續：從今天或昨天往回算
+  const startKey = allDays.includes(todayKey) && loadDay(todayKey).habitsDone[habitName]
+    ? todayKey
+    : addDays(todayKey, -1)
+  
+  let cursor = startKey
+  while (true) {
+    const day = loadDay(cursor)
+    if (day.habitsDone[habitName] === true) {
+      currentStreak++
+      cursor = addDays(cursor, -1)
+    } else {
+      break
+    }
+    // 安全閥：不要無限往回找
+    if (!allDays.includes(cursor)) break
+  }
+  
+  return { totalCount, currentStreak, bestStreak }
+}
+
 // ---- 活動名稱統計（自動完成＋總結用） ----
 
 export interface NameStat {

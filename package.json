@@ -23,11 +23,12 @@
     "ui:probe": "bash scripts/ui-probe.sh"
   },
   "dependencies": {
-    "@capacitor/core": "^8.5.3",
-    "@capacitor/ios": "^8.5.3",
-    "@capacitor/local-notifications": "^8.2.0",
-    "@revenuecat/purchases-capacitor": "^13.2.2",
+    "@capacitor/core": "8.5.3",
+    "@capacitor/ios": "8.5.3",
+    "@capacitor/local-notifications": "8.2.0",
+    "@revenuecat/purchases-capacitor": "13.2.2",
     "@supabase/supabase-js": "^2.108.1",
+    "playwright": "^1.65.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
@@ -51,5 +52,8 @@
   },
   "engines": {
     "node": ">=22.12.0"
+  },
+  "overrides": {
+    "tar": "^8.0.2"
   }
 }
