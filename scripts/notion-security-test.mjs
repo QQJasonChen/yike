@@ -15,7 +15,7 @@ function server({ timeout, fetcher, env = {} } = {}) {
   const context = createContext({
     Request, Response, URL, TextEncoder, TextDecoder, AbortController, AbortSignal,
     setTimeout: (fn, ms) => setTimeout(fn, timeout?.(ms) ?? ms), clearTimeout,
-    console: { error() {} },
+    console: { error() {}, warn() {} },
     Deno: {
       serve: fn => { handler = fn },
       env: { get: key => ({ SUPABASE_URL: 'https://db.invalid', SUPABASE_SERVICE_ROLE_KEY: 'mock-service-only', ...env })[key] },
