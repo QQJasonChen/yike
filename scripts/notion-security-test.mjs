@@ -40,14 +40,14 @@ function server({ timeout, fetcher, env = {} } = {}) {
   const code = ts.transpileModule(readFileSync(new URL('index.ts', base), 'utf8'), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   }).outputText
-  const shared = {}
-  const sharedCode = ts.transpileModule(readFileSync(new URL('../_shared/boundedBody.ts', base), 'utf8'), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-  }).outputText
-  new Script(`(function(exports){${sharedCode}\n})`).runInContext(context)(shared)
   new Script(`(function(exports,require){${code}\n})`).runInContext(context)({}, path => {
     if (path === './blocks.ts') return exports
-    assert.equal(path, '../_shared/boundedBody.ts')
+    assert.ok(['../_shared/boundedBody.ts', '../_shared/clientIp.ts'].includes(path))
+    const shared = {}
+    const module = ts.transpileModule(readFileSync(new URL(path, base), 'utf8'), {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    })
+    new Script(`(function(exports){${module.outputText}\n})`).runInContext(context)(shared)
     return shared
   })
   assert.equal(typeof handler, 'function')
@@ -226,7 +226,7 @@ await check('oversized forwarded input cannot inflate a limiter key', async () =
   const s = server()
   assert.equal((await s.handler(request(body, { 'x-forwarded-for': 'x'.repeat(201) }))).status, 200)
   const k = JSON.parse(s.calls[0].init.body).k
-  assert.equal(k, 'notion:ip:oversized-ip-header')
+  assert.equal(k, 'notion:ip:unknown')
   assert.ok(Buffer.byteLength(k) <= 200)
 })
 await check('bounded conversion fails while constructing blocks and rich text', async () => {

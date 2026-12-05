@@ -3,6 +3,7 @@
 // 用戶的 integration token 隨每個請求進來、轉發給 Notion、不寫 log 不落地。
 // 部署：supabase functions deploy notion-push --no-verify-jwt
 
+import { clientIp } from '../_shared/clientIp.ts'
 import { mdToNotionBlocks, NotionConversionLimitError } from './blocks.ts'
 import { BodyReadError, readBoundedJson } from '../_shared/boundedBody.ts'
 
@@ -90,11 +91,7 @@ const rateLimited = async (req: Request, budget: AbortSignal): Promise<boolean |
   const url = Deno.env.get('SUPABASE_URL') ?? ''
   const srk = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
   if (!url || !srk) return null
-  const forwarded = req.headers.get('x-forwarded-for') || req.headers.get('cf-connecting-ip') || 'unknown'
-  // This bounds counter-key work, without claiming caller-supplied IP headers
-  // prove identity or provide a project-wide cost ceiling.
-  const ip = forwarded.length > 200 || new TextEncoder().encode(forwarded).byteLength > 200
-    ? 'oversized-ip-header' : forwarded.split(',')[0].trim() || 'unknown'
+  const ip = clientIp(req.headers)
   try {
     const { res: r, body } = await upstreamJson(`${url}/rest/v1/rpc/rate_limit_bump`, {
       method: 'POST',

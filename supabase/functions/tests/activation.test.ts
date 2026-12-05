@@ -149,7 +149,7 @@ test('oversized forwarded header cannot become an unbounded database limiter key
   async (url, init) => {
     if (url.endsWith('/rpc/rate_limit_bump')) {
       const k = JSON.parse(init?.body as string).k
-      equal(k, 'act:ip:oversized-ip-header')
+      equal(k, 'act:ip:unknown')
       assert(new TextEncoder().encode(k).byteLength <= 200)
       return json(true)
     }

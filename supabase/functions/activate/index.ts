@@ -2,6 +2,7 @@
 // 部署：supabase functions deploy activate --no-verify-jwt
 // 環境：SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / SUPABASE_ANON_KEY 由平台自動注入；
 //       GUMROAD_PRODUCT_ID 優先使用；未設定時沿用 GUMROAD_PERMALINK（預設 'yike'）
+import { clientIp } from '../_shared/clientIp.ts'
 import { BodyReadError, readBoundedJson } from '../_shared/boundedBody.ts'
 import { activationUpstream } from '../_shared/activationUpstream.ts'
 
@@ -70,10 +71,7 @@ async function activate(req: Request, budget: AbortSignal): Promise<Response> {
   // 沒有節流時：共用邀請碼可被腳本無限開帳號（每個帳號每天 15 次 AI，燒站方的
   // OpenAI key）、Gumroad 序號可被無限暴力猜、409/403 的差異可用來列舉 email。
   // 真人一輩子只會開通一兩次，所以額度可以抓得很緊。
-  const forwarded = req.headers.get('x-forwarded-for') || req.headers.get('cf-connecting-ip') || 'unknown'
-  // 只限制計數器 key 的工作量；此處沒有宣稱 client header 是已驗證的來源 IP。
-  const ip = forwarded.length > 200 || encoder.encode(forwarded).byteLength > 200
-    ? 'oversized-ip-header' : forwarded.split(',')[0].trim() || 'unknown'
+  const ip = clientIp(req.headers)
   const bump = async (key: string, cap: number, windowSeconds = 3600) => {
     try {
       const r = await fetch(`${url}/rest/v1/rpc/rate_limit_bump`, {
