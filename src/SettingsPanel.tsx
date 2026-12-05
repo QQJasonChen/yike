@@ -860,8 +860,8 @@ async function syncAfterLogin(email: string): Promise<SyncResult> {
     else {
       discardLocalForNewOwner(uid)
       await cancelAllNotifications() // 上一個人排的行程通知
-      await clearWidgetSnapshot() // 同登出：主畫面 widget 不能留上一個人的任務
     }
+    await clearWidgetSnapshot() // 合併與分開資料兩種換帳號路徑都要清除原生狀態
     return await syncNow()
   }
 }

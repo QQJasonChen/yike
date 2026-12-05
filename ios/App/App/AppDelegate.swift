@@ -47,3 +47,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
 }
+
+final class YikeBridgeViewController: CAPBridgeViewController {
+    override func capacitorDidLoad() {
+        super.capacitorDidLoad()
+        bridge?.registerPluginInstance(WidgetBridgePlugin())
+    }
+}

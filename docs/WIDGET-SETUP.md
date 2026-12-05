@@ -30,8 +30,7 @@
 2. 開 Finder 到 `ios/YikeWidget/`，把 **全部 6 個 .swift 檔**（YikeWidgetBundle / Model / TodayWidget / TimelineWidget / WeekWidget / **WidgetActions / YikeIntents**）拖進 Xcode 的 YikeWidget group
    - 跳出對話框：✅ Copy items if needed 不勾也行（已在 repo 內）、**Target 勾 YikeWidget**（只勾這個）
    - ⚠️ `WidgetActions.swift`＋`YikeIntents.swift` 是新的互動按鈕邏輯，漏拖 = 桌面按鈕沒反應／編譯錯
-3. 把 `ios/App/App/WidgetBridgePlugin.swift` 拖進 **App** group（App/App 底下）
-   - Target 勾 **App**（只勾這個）；此檔已加 `drainActions`（App 回前景吸收 widget 動作）
+3. App target 已包含並註冊 WidgetBridgePlugin。換帳號時由這個 bridge 同時清理快照、待辦動作與專注鎖選擇。
 
 ## 步驟 4：重 build web + sync 🙋
 ```bash

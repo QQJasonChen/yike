@@ -39,3 +39,8 @@ describe('clearWidgetSnapshot', () => {
     await expect(clearWidgetSnapshot()).resolves.toBeUndefined()
   })
 })
+
+it('B2 requests an account reset separately from ordinary snapshot updates', async () => {
+  await clearWidgetSnapshot()
+  expect(update).toHaveBeenCalledWith(expect.objectContaining({ clearAccountState: true }))
+})
