@@ -181,11 +181,11 @@ async function activate(req: Request, budget: AbortSignal): Promise<Response> {
   if (typeof seed !== 'number' || !Number.isSafeInteger(seed) || seed < 0 || seed > 2147483647)
     return unavailable()
 
-  const preflight = await fetch(`${url}/rest/v1/rpc/license_activation_available`, {
+  const preflight = await activationUpstream(`${url}/rest/v1/rpc/license_activation_available`, {
     method: 'POST',
     headers: { apikey: srk, Authorization: `Bearer ${srk}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ p_license_key: licenseKey, p_email: email, p_seed_uses: seed }),
-  })
+  }, budget)
   if (!preflight.ok) return activationUnconfirmed()
   const available: unknown = await preflight.json()
   if (available === false) return capReached()
