@@ -277,3 +277,21 @@ it.each([false,true])('A5 isolates oversized day and keeps other dates syncing (
   expect(await syncNow()).toMatchObject({ pushed: 1, rejected: 0 })
 
 })
+
+it('R2-A5 a full download slot preserves cloud dates, pushes pending work and retries', async () => {
+  seed()
+  saveDay('2026-09-02', day('local pending'))
+  const set = Storage.prototype.setItem
+  const quota = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function(this: Storage, k, v) {
+    if (k === KEY) throw new DOMException('full', 'QuotaExceededError')
+    set.call(this, k, v)
+  })
+  const result = await syncNow()
+  expect(result).toMatchObject({ pushed: 1, pulled: 0 })
+  expect(server.get('pp:day:2026-09-02')?.value).toEqual(day('local pending'))
+  expect(localStorage.getItem(KEY)).toBeNull()
+  expect(syncStatusMessage(result)).toMatch(/1 天.*未還原.*電腦.*匯出備份/)
+  quota.mockRestore()
+  expect(await syncNow()).toMatchObject({ pulled: 1 })
+  expect(loadDay(DATE).tasks[0].text).toBe('canonical')
+})

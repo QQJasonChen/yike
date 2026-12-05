@@ -14,6 +14,7 @@ import {
   deviceId,
   getDataOwner,
   isGated,
+  isQuotaError,
   isSyncDataKey,
   isSyncDataValue,
   isSyncTimestamp,
@@ -178,6 +179,7 @@ export interface SyncResult {
   rejected: number
   conflicts: number
   held: number
+  unrestoredKeys?: string[]
   oversizedKeys?: string[]
   ignored?: number // untrusted/unsupported download rows; never silently report a complete pull
 }
@@ -189,6 +191,13 @@ export const syncStatusMessage = (result: SyncResult): string => {
   const oversized = result.oversizedKeys?.map(k => k.replace(/^pp:day:/, '')).join('、')
   const limit = oversized ? `；${oversized} 超過單筆上限，請先匯出備份或縮小內容` : ''
   const conflicts = result.conflicts ? `；保留 ${result.conflicts} 份雲端衝突副本，請到資料備份檢查` : ''
+  if (result.unrestoredKeys?.length) {
+    const days = result.unrestoredKeys.filter(k => k.startsWith('pp:day:')).length
+    const others = result.unrestoredKeys.length - days
+    const remaining = pending ? `；尚有 ${pending} 筆未上傳` : ''
+    const skipped = result.ignored ? `；另有 ${result.ignored} 筆格式未支援` : ''
+    return `本機空間不足，${days} 天日記${others ? `及 ${others} 筆其他資料` : ''}未還原（${counts}）${remaining}${skipped}${conflicts}${limit}。雲端原稿仍在；請先在空間足夠的電腦完成同步並匯出備份，再釋放這台裝置的空間、按「立即同步」。`
+  }
   if (result.ignored) return `有 ${result.ignored} 筆同步資料格式未支援，已跳過並保留本機內容（${counts}）${pending ? `；尚有 ${pending} 筆未上傳` : ''}${conflicts}${limit}；請聯絡客服檢查`
   return pending
     ? `尚有 ${pending} 筆未上傳，資料仍在這台裝置（${counts}）${conflicts}${limit}`
@@ -331,6 +340,8 @@ const syncNowInner = async (opts?: {
   // 從此推不上去，dirty 永遠清不掉，而且畫面顯示同步成功。
   // 這比它要修的那個 bug 更嚴重（Codex 互審第 7 輪 P1-11，我判 P0）。
   const serverTsRaw: Record<string, string> = {}
+  const toRestore: Row[] = []
+  const unrestoredKeys: string[] = []
   let pulled = 0
   let conflicts = 0
   assertStillMine() // 先確認owner，連dirty搬遷也不能套到另一個人的裝置
@@ -375,23 +386,7 @@ const syncNowInner = async (opts?: {
     const localRaw = localStorage.getItem(r.key)
     const unchangedWhileWaiting = localRaw === (beforePull.get(r.key) ?? null)
     if (ts > localTs || (ts === localTs && unchangedWhileWaiting && JSON.stringify(r.value) !== localRaw)) {
-      writeFromCloud(r.key, r.value, ts, r.updated_at)
-      pulled++
-      // 畫面上開著的那一天必須跟著換。只寫 localStorage 而不通知 React，
-      // 使用者接下來打一個字就會用畫面上的舊 state 整包覆蓋剛拉下來的新版
-      //（Codex 互審第 6 輪 P0-3）。
-      if (r.key.startsWith('pp:day:'))
-        window.dispatchEvent(
-          new CustomEvent('yike:external-day-change', {
-            detail: { date: r.key.slice('pp:day:'.length) },
-          })
-        )
-      // 週／月／季／年的期間總結也一樣會被畫面上的舊 state 蓋回去。
-      // 原本只通知日檢視，週計畫背景更新後再編輯就整包覆蓋
-      //（Codex 互審第 7 輪 P0-5）。改成每個落地的 key 都通知。
-      window.dispatchEvent(
-        new CustomEvent(EXTERNAL_KEY_EVENT, { detail: { key: r.key } })
-      )
+      toRestore.push(r)
     }
   }
 
@@ -420,7 +415,7 @@ const syncNowInner = async (opts?: {
   // 由 trigger 比對「同一台裝置的版號是否倒退」，倒退就整筆不寫。
   const sentClientRev = Object.fromEntries(pushKeys.map((k) => [k, nextClientRev(k)]))
   const sentRaw = Object.fromEntries(pushKeys.map((k) => [k, localStorage.getItem(k)]))
-  const dev = deviceId()
+  const dev = pushKeys.length ? deviceId() : null
   const row = (k: string) => ({
     user_id: user.id,
     key: k,
@@ -488,14 +483,51 @@ const syncNowInner = async (opts?: {
     }
     accepted += confirmed.length
   }
-  await upload(normalKeys.filter(k => serverTsRaw[k] === undefined), false)
-  await upload(normalKeys.filter(k => serverTsRaw[k] !== undefined), true)
-  for (const key of retryAlone) await upload([key], serverTsRaw[key] !== undefined)
+  // Finish pending uploads before downloads can consume the remaining space
+  // needed for durable revisions and acknowledgements.
+  function restoreDownloaded() {
+    assertStillMine()
+    const pendingAfter = loadDirty()
+    for (const r of toRestore) {
+      if (pendingAfter[r.key] || isGated(r.key) ||
+          localStorage.getItem(r.key) !== (beforePull.get(r.key) ?? null)) continue
+      try {
+        writeFromCloud(r.key, r.value, Date.parse(r.updated_at), r.updated_at)
+      } catch (error) {
+        if (!isQuotaError(error)) throw error
+        unrestoredKeys.push(r.key)
+        continue
+      }
+      pulled++
+      // 畫面上開著的那一天必須跟著換。只寫 localStorage 而不通知 React，
+      // 使用者接下來打一個字就會用畫面上的舊 state 整包覆蓋剛拉下來的新版
+      //（Codex 互審第 6 輪 P0-3）。
+      if (r.key.startsWith('pp:day:'))
+        window.dispatchEvent(
+          new CustomEvent('yike:external-day-change', {
+            detail: { date: r.key.slice('pp:day:'.length) },
+          })
+        )
+      // 週／月／季／年的期間總結也一樣會被畫面上的舊 state 蓋回去。
+      // 原本只通知日檢視，週計畫背景更新後再編輯就整包覆蓋
+      //（Codex 互審第 7 輪 P0-5）。改成每個落地的 key 都通知。
+      window.dispatchEvent(
+        new CustomEvent(EXTERNAL_KEY_EVENT, { detail: { key: r.key } })
+      )
+    }
+  }
+  try {
+    await upload(normalKeys.filter(k => serverTsRaw[k] === undefined), false)
+    await upload(normalKeys.filter(k => serverTsRaw[k] !== undefined), true)
+    for (const key of retryAlone) await upload([key], serverTsRaw[key] !== undefined)
+  } finally {
+    restoreDownloaded()
+  }
   const rejected = pushKeys.length - accepted
 
   // holdBack 的 key 沒送出去，所以不在 rejected 裡。不回報的話畫面會顯示
   // 「✓ 已同步」，而使用者剛寫的那一天其實兩邊都還沒對上（Codex 互審第 7 輪 P1-13）。
-  return { pulled, pushed: accepted, rejected, conflicts, held: holdBack.size, ...(oversizedKeys.length ? { oversizedKeys } : {}), ...(ignored ? { ignored } : {}) }
+  return { pulled, pushed: accepted, rejected, conflicts, held: holdBack.size, ...(unrestoredKeys.length ? { unrestoredKeys } : {}), ...(oversizedKeys.length ? { oversizedKeys } : {}), ...(ignored ? { ignored } : {}) }
 }
 
 let pushTimer: ReturnType<typeof setTimeout> | null = null
@@ -535,13 +567,15 @@ export const startAutoSync = async (onChange?: (msg: string) => void): Promise<v
   try {
     // 首次 pull 加逾時保護：就算網路掛了也要在 8 秒內打開閘門，不讓本機寫入永遠卡住
     const result = await Promise.race([
-      syncNow(),
+      syncNow().then(result => {
+        onChange?.(syncStatusMessage(result))
+        return result
+      }),
       new Promise<never>((_, rej) => setTimeout(() => rej(new Error('sync-timeout')), 8000)),
     ])
     const { pulled } = result
-    onChange?.(syncStatusMessage(result))
     // 開站時拉到新資料 → 重新整理一次讓畫面吃到（防迴圈旗標）
-    if (pulled > 0 && !sessionStorage.getItem('pp:justSynced')) {
+    if (pulled > 0 && !result.unrestoredKeys?.length && !sessionStorage.getItem('pp:justSynced')) {
       sessionStorage.setItem('pp:justSynced', '1')
       openSyncGate()
       location.reload()

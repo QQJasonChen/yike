@@ -19,6 +19,18 @@ import {
 } from './types'
 import { STORE_AUTH, STORE_BACKUPS, deleteOwnerArchives, idbAvailable, idbClear, idbDelete, idbGet, idbKeys, idbSet } from './idb'
 
+export const isQuotaError = (e: unknown): boolean => {
+  if (!(e instanceof Error) && !(typeof DOMException !== 'undefined' && e instanceof DOMException)) return false
+  const err = e as { name?: string; code?: number; message?: string }
+  return (
+    err.name === 'QuotaExceededError' ||
+    err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    err.code === 22 ||
+    err.code === 1014 ||
+    /quota/i.test(err.message ?? '')
+  )
+}
+
 const DAY_PREFIX = 'pp:day:'
 const WEEK_PREFIX = 'pp:week:'
 const MONTH_PREFIX = 'pp:month:'
