@@ -1630,6 +1630,7 @@ export const discardLocalForNewOwner = (uid: string): void => {
 /** 無主裝置被帳號認領（同一個人第一次登入）：把他自己的快照與副本一起轉過去。 */
 export const claimDeviceFor = (uid: string): void => {
   const before = getDataOwner()
+  if (before !== null && before !== uid) throw new Error('device-owner-mismatch')
   if (before === null && (!stampLegacyConflictOwners() || !quarantineLegacyBackups()))
     throw new Error('舊副本隔離標記存不下，沒有變更資料歸屬；請先釋放儲存空間')
   if (before !== null && before !== uid) clearPreviousAccountIntegrations()

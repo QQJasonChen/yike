@@ -4,7 +4,6 @@ import {
   listConflicts, loadDay, openSyncGate, restoreBackup, saveConflictCopy, saveDay,
   setDataOwner, setOpenAIKey,
 } from '../storage'
-import { loadNotionConfig, saveNotionConfig } from '../integrations'
 import { emptyDay, emptyTask } from '../types'
 
 const A = 'synthetic-owner-a'
@@ -20,21 +19,11 @@ const file = (data: Record<string, unknown>) => JSON.stringify({ app: 'inkday-pl
 beforeEach(() => { openSyncGate(); localStorage.clear(); setDataOwner(A) })
 
 describe('account transition credentials and independent rescue copies', () => {
-  it('explicitly merging journal data into B never transfers A integration credentials or timer state', () => {
-    saveDay(DATE, day('journal the user explicitly elected to merge'))
-    setOpenAIKey('synthetic-openai-A', 'synthetic-model')
-    saveNotionConfig({ token: 'synthetic-notion-A', parentPageId: 'aaaaaaaa-1111-2222-3333-444444444444', parentUrl: '' })
-    localStorage.setItem('pp:sync', JSON.stringify({ token: 'synthetic-legacy-A' }))
-    localStorage.setItem('ppl:timer', JSON.stringify({ taskText: 'synthetic-A private task' }))
-    const journal = localStorage.getItem(KEY)
-
-    claimDeviceFor(B)
-
-    expect(getDataOwner()).toBe(B)
-    expect(localStorage.getItem(KEY)).toBe(journal)
-    expect(getOpenAIKey()).toBe('')
-    expect(loadNotionConfig()).toBeNull()
-    for (const key of ['ppl:openaiModel', 'pp:sync', 'ppl:timer']) expect(localStorage.getItem(key)).toBeNull()
+  it('R2-A1 refuses a second UID even when called outside the settings UI', () => {
+    saveDay(DATE, day('original'))
+    expect(() => claimDeviceFor(B)).toThrow('device-owner-mismatch')
+    expect(getDataOwner()).toBe(A)
+    expect(loadDay(DATE).tasks[0].text).toBe('original')
   })
 
   it('first claim and repeat claim by the same user retain their own integration settings', () => {

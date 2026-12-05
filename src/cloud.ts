@@ -131,8 +131,8 @@ export const currentEmail = async (): Promise<string | null> => {
   return data.session?.user.email ?? null
 }
 
-export const signOut = async () => {
-  const { error } = await (await supa()).auth.signOut()
+export const signOut = async (scope?: 'local') => {
+  const { error } = await (await supa()).auth.signOut(scope ? { scope } : undefined)
   if (error) throw new Error(`登出失敗：${error.message}`)
 }
 

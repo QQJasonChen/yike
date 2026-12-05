@@ -9,7 +9,7 @@ vi.mock('../integrations', async () => ({
 }))
 import ExportPanel from '../ExportPanel'
 import { loadNotionConfig, saveNotionConfig } from '../integrations'
-import { claimDeviceFor, saveDay, setDataOwner, toDateKey } from '../storage'
+import { discardLocalForNewOwner, saveDay, setDataOwner, toDateKey } from '../storage'
 import { defaultSettings, emptyDay, emptyTask } from '../types'
 
 const A = 'synthetic-owner-a'
@@ -38,7 +38,7 @@ describe('Notion credentials remain within the account which supplied them', () 
   it('a stale export frame cannot send with A cached token after storage already belongs to B', async () => {
     h.push.mockResolvedValue({ url: `https://www.notion.so/${PAGE_ID.replace(/-/g, '')}` })
     await render()
-    claimDeviceFor(B)
+    discardLocalForNewOwner(B)
     await act(async () => button('🚀 送到 Notion').click())
     expect(h.push).not.toHaveBeenCalled()
   })
@@ -48,7 +48,7 @@ describe('Notion credentials remain within the account which supplied them', () 
     await render()
     await act(async () => button('🚀 送到 Notion').click())
     expect(container.querySelector('[role=status]')?.textContent).toContain('已送到你的 Notion')
-    await act(async () => { claimDeviceFor(B); ready() })
+    await act(async () => { discardLocalForNewOwner(B); ready() })
     expect(container.querySelector('[role=status]')).toBeNull()
     await act(async () => button('⚙ 設定 Notion').click())
     expect(container.querySelector<HTMLInputElement>('input[type=password]')?.value).toBe('')
@@ -63,7 +63,7 @@ describe('Notion credentials remain within the account which supplied them', () 
     await act(async () => button('⚙ Notion 設定').click())
     await act(async () => button('測試連線並儲存').click())
     expect(h.push).toHaveBeenCalledOnce()
-    await act(async () => { claimDeviceFor(B); ready() })
+    await act(async () => { discardLocalForNewOwner(B); ready() })
     await act(async () => resolve({ url: `https://www.notion.so/${PAGE_ID.replace(/-/g, '')}` }))
     expect(loadNotionConfig()).toBeNull()
   })
