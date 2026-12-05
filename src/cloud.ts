@@ -10,6 +10,7 @@ import {
   clearGate,
   clearCloudSessionArtifacts,
   claimDeviceFor,
+  clearIntegrationCredentials,
   deviceId,
   getDataOwner,
   isGated,
@@ -79,6 +80,13 @@ export const uploadErrorMessage = (error: { message: string }): string => {
 }
 
 /** 用 Gumroad 序號自動開通帳號（付費自動開通），成功後直接登入 */
+async function signInWithPassword(email: string, password: string) {
+  const db = await supa()
+  const { data, error } = await db.auth.signInWithPassword({ email, password })
+  if (!error && data?.user && data.user.id !== getDataOwner()) clearIntegrationCredentials()
+  return error
+}
+
 export const activateLicense = async (
   licenseKey: string,
   email: string,
@@ -91,15 +99,13 @@ export const activateLicense = async (
   })
   const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
   if (!res.ok || !body.ok) throw new Error(body.error ?? `開通失敗（${res.status}）`)
-  const db = await supa()
-  const { error } = await db.auth.signInWithPassword({ email, password })
+  const error = await signInWithPassword(email, password)
   if (error) throw new Error('帳號已開通，但自動登入失敗——請直接用帳密登入')
 }
 
 /** 既有帳號登入。新帳號須另走持有購買序號的開通流程。 */
 export const signInOrUp = async (email: string, password: string): Promise<'in' | 'up'> => {
-  const db = await supa()
-  const { error } = await db.auth.signInWithPassword({ email, password })
+  const error = await signInWithPassword(email, password)
   if (!error) return 'in'
   if (!/invalid login credentials/i.test(error.message)) throw new Error(error.message)
   throw new Error(
@@ -252,7 +258,10 @@ const syncNowInner = async (opts?: {
   // onUnclaimed 的預設是 'claim'：既有 session 的背景同步照舊，不打擾現有使用者。
   // 「登入」這個動作才是風險點，UI 在那裡改傳 'reject'，由使用者親自決定要不要合併。
   const owner = getDataOwner()
-  if (owner && owner !== user.id) throw new Error('device-owner-mismatch')
+  if (owner && owner !== user.id) {
+    clearIntegrationCredentials()
+    throw new Error('device-owner-mismatch')
+  }
   if (!owner) {
     if (onUnclaimed === 'reject' && localDataCount() > 0)
       throw new Error('device-unclaimed-data')

@@ -46,8 +46,9 @@ export default function ExportPanel({ settings }: Props) {
   const account = useRef({ owner: getDataOwner(), epoch: 0 })
   useEffect(() => {
     const ready = (event: Event) => {
-      const next = (event as CustomEvent<{ owner: string | null }>).detail?.owner
-      if (next === undefined || next !== getDataOwner() || next === account.current.owner) return
+      const reset = event.type === 'yike:credentials-cleared'
+      const next = reset ? getDataOwner() : (event as CustomEvent<{ owner: string | null }>).detail?.owner
+      if (next === undefined || next !== getDataOwner() || (!reset && next === account.current.owner)) return
       account.current = { owner: next, epoch: account.current.epoch + 1 }
       const current = loadNotionConfig()
       setCfg(current)
@@ -58,7 +59,11 @@ export default function ExportPanel({ settings }: Props) {
       setMsg(null)
     }
     window.addEventListener('yike:local-owner-ready', ready)
-    return () => window.removeEventListener('yike:local-owner-ready', ready)
+    window.addEventListener('yike:credentials-cleared', ready)
+    return () => {
+      window.removeEventListener('yike:local-owner-ready', ready)
+      window.removeEventListener('yike:credentials-cleared', ready)
+    }
   }, [])
   const canUseAccount = () => {
     if (account.current.owner === getDataOwner()) return true

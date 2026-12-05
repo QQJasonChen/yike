@@ -760,6 +760,7 @@ export const dismissConflict = (id: string): void => localStorage.removeItem(id)
  *  沒有任何理由順手刪使用者的日記。想清空的人有「清空這台裝置」那顆按鈕。
  */
 export const clearCloudSessionArtifacts = (): void => {
+  clearIntegrationCredentials()
   clearSupabaseTokens()
   localStorage.removeItem(CLOUD_BOUND_KEY)
 }
@@ -1593,9 +1594,10 @@ export const setDataOwner = (uid: string) => localStorage.setItem(OWNER_KEY, uid
 export const localDataCount = (): number => allDataKeys().length
 
 /** An explicit journal merge transfers content, never the previous account's integrations. */
-const clearPreviousAccountIntegrations = (): void => {
-  for (const key of [OPENAI_KEY_KEY, OPENAI_MODEL_KEY, INTEGRATIONS_KEY, SYNC_KEY, 'ppl:timer'])
+export const clearIntegrationCredentials = (): void => {
+  for (const key of [OPENAI_KEY_KEY, OPENAI_MODEL_KEY, INTEGRATIONS_KEY, SYNC_KEY])
     localStorage.removeItem(key)
+  window.dispatchEvent(new Event('yike:credentials-cleared'))
 }
 
 /** 放棄這台裝置的本機資料改用雲端那份。先存一份快照再清，才有得後悔。 */
@@ -1621,7 +1623,8 @@ export const discardLocalForNewOwner = (uid: string): void => {
   // Notion token 一併清掉。留著的話新使用者按「送到 Notion」，日記會送進
   // 上一個人的 workspace（Codex 互審第 6 輪 P1-4）。
   // 計時狀態也是上一個人的：會顯示他的任務名稱，完成後還會寫進新使用者的今天。
-  clearPreviousAccountIntegrations()
+  clearIntegrationCredentials()
+  localStorage.removeItem('ppl:timer')
   // 未處理的衝突副本屬於上一個人，不能留給接手的人看
   for (const c of listConflicts()) localStorage.removeItem(c.id)
   setDataOwner(uid)
@@ -1633,7 +1636,7 @@ export const claimDeviceFor = (uid: string): void => {
   if (before !== null && before !== uid) throw new Error('device-owner-mismatch')
   if (before === null && (!stampLegacyConflictOwners() || !quarantineLegacyBackups()))
     throw new Error('舊副本隔離標記存不下，沒有變更資料歸屬；請先釋放儲存空間')
-  if (before !== null && before !== uid) clearPreviousAccountIntegrations()
+  if (before !== uid) clearIntegrationCredentials()
   setDataOwner(uid)
   if (before !== null) return
   // 已搬到 IndexedDB 的純本機快照也要跟著轉給這個帳號（非同步；中斷時下次啟動重跑）

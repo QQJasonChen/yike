@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { loadNotionConfig, saveNotionConfig } from '../integrations'
 import {
   claimDeviceFor, exportConflictAsFile, getDataOwner, getOpenAIKey, importAll,
   listConflicts, loadDay, openSyncGate, restoreBackup, saveConflictCopy, saveDay,
@@ -24,14 +25,6 @@ describe('account transition credentials and independent rescue copies', () => {
     expect(() => claimDeviceFor(B)).toThrow('device-owner-mismatch')
     expect(getDataOwner()).toBe(A)
     expect(loadDay(DATE).tasks[0].text).toBe('original')
-  })
-
-  it('first claim and repeat claim by the same user retain their own integration settings', () => {
-    localStorage.removeItem('ppl:owner')
-    setOpenAIKey('synthetic-first-owner', 'synthetic-model')
-    claimDeviceFor(A)
-    claimDeviceFor(A)
-    expect(getOpenAIKey()).toBe('synthetic-first-owner')
   })
 
   it.each(['import', 'restore'] as const)('%s does not overwrite another owner conflict which shares the incoming ID', (mode) => {
@@ -65,4 +58,17 @@ describe('account transition credentials and independent rescue copies', () => {
       .toEqual(['existing B version', 'imported B version'])
     expect(loadDay(DATE).tasks[0].text).toBe('')
   })
+})
+
+it('R2-A2 first claim clears both integrations and same-UID reconnect survives', () => {
+  localStorage.removeItem('ppl:owner')
+  const config = { token: 'local-token', parentPageId: '0123456789abcdef0123456789abcdef', parentUrl: '' }
+  setOpenAIKey('local-key'); saveNotionConfig(config)
+  claimDeviceFor(B)
+  expect(getOpenAIKey()).toBe('')
+  expect(loadNotionConfig()).toBeNull()
+  setOpenAIKey('B-key'); saveNotionConfig(config)
+  claimDeviceFor(B)
+  expect(getOpenAIKey()).toBe('B-key')
+  expect(loadNotionConfig()?.token).toBe(config.token)
 })
