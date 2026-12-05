@@ -17,7 +17,7 @@ type Options = {
   existing?: boolean; passwordRejected?: boolean; signinFault?: boolean; signinUser?: unknown; missingAnon?: boolean;
   createFault?: boolean; grantFault?: 'before-commit' | 'after-commit' | 'http500'; cap?: boolean;
   grantReply?: unknown; uses?: unknown; omitUses?: boolean; providerStatus?: number; providerSuccess?: boolean;
-  counterFault?: boolean; limiterFault?: boolean; otherGrant?: boolean;
+  counterFault?: boolean; limiterFault?: boolean; otherGrant?: boolean; preflightFull?: boolean; purchaseOnly?: boolean;
 }
 async function withState(options: Options, task: (state: ReturnType<typeof setup>) => Promise<void>) {
   const oldGet = Deno.env.get, oldFetch = globalThis.fetch, oldError = console.error
@@ -38,6 +38,7 @@ function setup(options: Options) {
     const config = init as { body?: BodyInit; headers?: Record<string, string>; signal?: AbortSignal }
     if (!(config.signal instanceof AbortSignal)) throw new Error('Every provider/Auth/RPC request needs a bounded signal')
     if (config.signal.aborted) throw new DOMException('Synthetic abort', 'AbortError')
+    if (url.endsWith('/rpc/license_activation_available')) return json(!options.preflightFull)
     if (url.endsWith('/rpc/rate_limit_bump')) return options.limiterFault ? json({ msg: PRIVATE }, 500) : json(true)
     if (url === 'https://api.gumroad.com/v2/licenses/verify') {
       const mode = new URLSearchParams(config.body as string).get('increment_uses_count')
@@ -78,7 +79,7 @@ function setup(options: Options) {
     }
     if (/\/rest\/v1\/(license_redemptions|entitlements)\?email=eq\./.test(url)) {
       state.rollbackChecks++
-      return json(options.otherGrant && url.includes('/entitlements?') ? [{ email: EMAIL }] : [])
+      return json(url.includes('/entitlements?') && (options.otherGrant || (options.purchaseOnly && !url.includes('redeemed_at=not.is.null'))) ? [{ email: EMAIL }] : [])
     }
     if (/\/admin\/users\//.test(url)) {
       state.deletes++
@@ -141,4 +142,13 @@ Deno.test('uncertain counter is not blindly retried and safe logs contain no buy
   const logs = JSON.stringify(s.logs)
   if ([EMAIL, PRIVATE, TOKEN, UID, PASSWORD, 'SYNTHETIC_LICENSE'].some((v) => logs.includes(v))) throw new Error('Private proof leaked in logs')
   eq(s.logs.length, 1)
+}))
+
+Deno.test('A1 exhausted preflight never creates Auth account', () => withState({ preflightFull: true }, async s => {
+  eq((await call(403)).code, 'activation-cap-reached')
+  eq(s.calls.some(url => url.includes('/auth/')), false)
+}))
+Deno.test('A1 purchase-only receipt permits fresh account rollback', () => withState({ cap: true, purchaseOnly: true }, async s => {
+  await call(403)
+  eq(s.deletes, 1)
 }))

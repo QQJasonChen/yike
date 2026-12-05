@@ -20,6 +20,7 @@ function scenario(name: string, purchase: Record<string, unknown>, expectedStatu
     Deno.env.get = (key) => env[key]
     globalThis.fetch = async (input, init) => {
       const url = String(input); calls.push(url)
+      if (url.endsWith('/rpc/license_activation_available')) return json(true)
       if (url.endsWith('/rpc/rate_limit_bump')) return json(true)
       if (url === 'https://api.gumroad.com/v2/licenses/verify') {
         verifyModes.push(new URLSearchParams((init as { body?: BodyInit } | undefined)?.body as string).get('increment_uses_count')!)

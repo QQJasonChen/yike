@@ -184,6 +184,16 @@ async function activate(req: Request, budget: AbortSignal): Promise<Response> {
   if (typeof seed !== 'number' || !Number.isSafeInteger(seed) || seed < 0 || seed > 2147483647)
     return unavailable()
 
+  const preflight = await fetch(`${url}/rest/v1/rpc/license_activation_available`, {
+    method: 'POST',
+    headers: { apikey: srk, Authorization: `Bearer ${srk}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_license_key: licenseKey, p_email: email, p_seed_uses: seed }),
+  })
+  if (!preflight.ok) return activationUnconfirmed()
+  const available: unknown = await preflight.json()
+  if (available === false) return capReached()
+  if (available !== true) return activationUnconfirmed()
+
   // Existing accounts are repaired only after the supplied original password proves ownership.
   // No password reset or receipt-only UID lookup. The only Auth compensation is deleting an
   // account this very request created when the grant is definitively refused (cap-reached).
@@ -216,10 +226,7 @@ async function activate(req: Request, budget: AbortSignal): Promise<Response> {
       // 只回收「本次新建」的帳號（既有帳號是用原密碼證明身分的，一律不動）；
       // 結果不確定（網路、5xx）時不刪，寧可留給客服處理也不誤刪。
       if (created.fresh) await rollbackFreshUser(url, srk, created.userId, email, budget)
-      return json(403, {
-      code: 'activation-cap-reached',
-      error: '此序號的兌換額度已用完，請回覆購買信讓客服核對；不必重新購買。',
-      })
+      return capReached()
     }
     return activationUnconfirmed()
   }
@@ -240,6 +247,11 @@ async function activate(req: Request, budget: AbortSignal): Promise<Response> {
   // Both durable ledger/cap and entitlement have committed before this success.
   return json(200, { ok: true })
 }
+
+const capReached = () => json(403, {
+  code: 'activation-cap-reached',
+  error: '此序號的兌換額度已用完，請回覆購買信讓客服核對；不必重新購買。',
+})
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 const activationUnconfirmed = () => json(503, {
@@ -263,7 +275,8 @@ async function rollbackFreshUser(
   try {
     const q = encodeURIComponent(email)
     for (const table of ['license_redemptions', 'entitlements']) {
-      const res = await activationUpstream(`${url}/rest/v1/${table}?email=eq.${q}&select=email&limit=1`, { headers: H }, budget)
+      const redeemed = table === 'entitlements' ? '&redeemed_at=not.is.null' : ''
+      const res = await activationUpstream(`${url}/rest/v1/${table}?email=eq.${q}${redeemed}&select=email&limit=1`, { headers: H }, budget)
       if (!res.ok) return
       const rows: unknown = await res.json().catch(() => null)
       if (!Array.isArray(rows) || rows.length > 0) return

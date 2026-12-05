@@ -19,6 +19,7 @@ function stateFor(faultStage?: Stage, mode = 'normal') {
   const s = { calls: [] as Stage[], redirects: [] as (string | undefined)[], authExists: faultStage === 'signin', ledger: false, increments: 0, cancelled: false, controller: new AbortController(), faulted: false, timeout: (() => {}) as () => void, fetcher: null! as typeof fetch }
   s.fetcher = async (input, init) => {
     const url = String(input), config = init as { body?: string; method?: string; redirect?: string } | undefined
+    if (url === 'https://db.example.invalid/rest/v1/rpc/license_activation_available') return json(true)
     if (!['/rest/v1/rpc/rate_limit_bump', '/auth/v1/admin/users', '/auth/v1/token?grant_type=password', '/rest/v1/rpc/license_activate_grant'].some(path => url === 'https://db.example.invalid' + path) && url !== 'https://api.gumroad.com/v2/licenses/verify') throw new Error('Unexpected route: real network and journal access forbidden')
     const stage: Stage = url.includes('rate_limit_bump') ? 'rate' : url.includes('licenses/verify') ? new URLSearchParams(config?.body as string).get('increment_uses_count') === 'true' ? 'counter' : 'gumroad' : url.includes('/token?') ? 'signin' : url.includes('license_activate_grant') ? 'grant' : 'create'
     if (config?.method === 'DELETE') throw new Error('Destructive compensation forbidden')

@@ -44,7 +44,7 @@ const test = (
   const originalFetch = globalThis.fetch
   Deno.env.get = (key: string) => env[key]
   globalThis.fetch = ((url: string | URL | Request, init?: RequestInit) =>
-    fetcher(String(url), init)) as typeof fetch
+    String(url).endsWith('/rpc/license_activation_available') ? Promise.resolve(json(true)) : fetcher(String(url), init)) as typeof fetch
   try {
     await fn()
   } finally {
