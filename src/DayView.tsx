@@ -9,7 +9,7 @@ import { quoteForDate } from './quotes'
 import { TextArea, TextField } from './fields'
 import { dayToMarkdown } from './exportMd'
 import { spanToCells } from './Gantt'
-import { saveBudgetedInk } from './inkBudget'
+import { removeInk, saveBudgetedInk } from './inkBudget'
 import { ink } from './ink'
 import InkCanvas from './InkCanvas'
 import { addDays, fromDateKey, getDataOwner, loadDay, loadWeek, mondayOf, saveDay, toDateKey } from './storage'
@@ -65,7 +65,7 @@ export default function DayView({
   const { entry, edit: editEntry, reload } = useStoredEntry<DayEntry>(`pp:day:${dateKey}`, () => loadDay(dateKey), (value) => saveDay(dateKey, value))
   const [copied, setCopied] = useState(false)
   const [inkNative, setInkNative] = useState(false) // iPad 原生 PencilKit
-  const [inkTarget, setInkTarget] = useState<string | null>(null) // web 畫布正在編輯的 key（'note' 或 'q:m0'）
+  const [inkTarget, setInkTarget] = useState<{ key: string; date: string; owner: string | null } | null>(null)
   useEffect(() => {
     ink.available().then(setInkNative)
   }, [])
@@ -222,14 +222,24 @@ export default function DayView({
   const currentInk = (key: string): InkData | undefined =>
     key === 'note' ? entry.ink : entry.inkAnswers?.[key.slice(2)]
   const inkOwner = getDataOwner()
+  const deleteInk = (key: string) => editEntry(day => removeInk(day, key))
   const writeInk = async (key: string, data: InkData | null) => {
+    if (!data) {
+      window.alert('畫布沒有筆跡，原稿已保留。要刪除請回到手帳，按「移除手寫」。')
+      return false
+    }
     const saved = await saveBudgetedInk(key, data, change =>
       getDataOwner() === inkOwner && editEntry(change))
     if (!saved) window.alert(`${dateKey} 的手寫未存入。請確認仍在同一天與同一帳號；若整天內容超過 400 KiB，請減少筆畫後再試。原紀錄仍保留。`)
     return saved
   }
   const openInkFor = async (key: string) => {
-    const cur = currentInk(key)
+    let cur = currentInk(key)
+    if (cur && cur.fmt !== (inkNative ? 'pk' : 'web')) {
+      if (!window.confirm('這張手寫使用另一種格式，原稿可在手帳預覽。要另存一張新手寫嗎？')) return
+      key = 'q:copy:' + crypto.randomUUID()
+      cur = undefined
+    }
     if (inkNative) {
       // iPad 原生 PencilKit
       const r = await ink.edit(cur?.fmt === 'pk' ? cur.drawing : undefined)
@@ -237,7 +247,7 @@ export default function DayView({
       await writeInk(key, r.png ? { png: r.png, drawing: r.drawing, fmt: 'pk' } : null)
     } else {
       // 手機/桌機/iPad-Safari：web 畫布
-      setInkTarget(key)
+      setInkTarget({ key, owner: inkOwner, date: dateKey })
     }
   }
 
@@ -366,7 +376,7 @@ export default function DayView({
                   placeholder={MORNING_PLACEHOLDERS[i] ?? ''}
                   ink={entry.inkAnswers?.[`m${i}`]}
                   onEdit={() => openInkFor(`q:m${i}`)}
-                  onClearInk={() => writeInk(`q:m${i}`, null)}
+                  onClearInk={() => deleteInk(`q:m${i}`)}
                 />
               </span>
             ))}
@@ -524,7 +534,7 @@ export default function DayView({
                   placeholder={i === 0 ? '今天最棒的時刻⋯' : ''}
                   ink={entry.inkAnswers?.[`e${i}`]}
                   onEdit={() => openInkFor(`q:e${i}`)}
-                  onClearInk={() => writeInk(`q:e${i}`, null)}
+                  onClearInk={() => deleteInk(`q:e${i}`)}
                 />
               </span>
             ))}
@@ -543,6 +553,15 @@ export default function DayView({
                   <span className="ink-empty">✍️ 點一下開始手寫</span>
                 )}
               </button>
+              {entry.ink && <button className="link-btn" onClick={() => confirm('移除這張手寫便箋？') && deleteInk('note')}>移除手寫</button>}
+              {Object.entries(entry.inkAnswers ?? {}).filter(([id]) => id.startsWith('copy:')).map(([id, drawing]) =>
+                drawing && <div key={id}>
+                  <button className="ink-pad" onClick={() => openInkFor('q:' + id)}>
+                    <img src={`data:image/png;base64,${drawing.png}`} alt="另存的手寫" />
+                  </button>
+                  <button className="link-btn" onClick={() => confirm('移除這張另存的手寫？') && deleteInk('q:' + id)}>移除手寫</button>
+                </div>
+              )}
             </div>
 
             <div className="eval-bar">
@@ -636,12 +655,12 @@ export default function DayView({
         </div>
       </div>
 
-      {inkTarget !== null && (
+      {inkTarget && inkTarget.date === dateKey && inkTarget.owner === inkOwner && (
         <InkCanvas
-          initial={currentInk(inkTarget)?.fmt === 'web' ? currentInk(inkTarget)!.drawing : undefined}
+          initial={currentInk(inkTarget.key)?.fmt === 'web' ? currentInk(inkTarget.key)!.drawing : undefined}
           onCancel={() => setInkTarget(null)}
           onSave={async (png, drawing) => {
-            const saved = await writeInk(inkTarget, png ? { png, drawing, fmt: 'web' } : null)
+            const saved = await writeInk(inkTarget.key, png ? { png, drawing, fmt: 'web' } : null)
             if (saved) setInkTarget(null)
           }}
         />

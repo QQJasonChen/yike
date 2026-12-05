@@ -2,6 +2,7 @@ import type { DayEntry } from './types'
 
 type Ink = NonNullable<DayEntry['ink']>
 const exceedsBudget = (day: DayEntry) => new TextEncoder().encode(JSON.stringify(day)).length > 400 * 1024
+const incompatible = Symbol('incompatible editor')
 const tooLarge = Symbol('day exceeds ink budget')
 
 async function smallerPreview(png: string, scale: number): Promise<string> {
@@ -25,31 +26,38 @@ export async function saveBudgetedInk(
   key: string, ink: Ink | null, edit: (change: (day: DayEntry) => DayEntry) => boolean,
   resize = smallerPreview,
 ): Promise<boolean> {
+  if (!ink?.png || !ink.drawing) return false
   for (const scale of [1, 0.5, 0.25]) {
     let candidate = ink
-    if (ink && scale < 1) {
+    if (scale < 1) {
       try { candidate = { ...ink, png: await resize(ink.png, scale) } }
       catch { return false }
     }
     try {
       return edit(day => {
-        // An incompatible editor can return an empty canvas for legacy ink.
+        // Recheck the latest stored format in case another device changed it.
         const old = key === 'note' ? day.ink : day.inkAnswers?.[key.slice(2)]
-        if (!candidate && old && exceedsBudget(day)) throw tooLarge
+        if (old && old.fmt !== ink.fmt) throw incompatible
         const next = { ...day }
-        if (key === 'note') next.ink = candidate ?? undefined
+        if (key === 'note') next.ink = candidate
         else {
           next.inkAnswers = { ...day.inkAnswers }
-          if (candidate) next.inkAnswers[key.slice(2)] = candidate
-          else delete next.inkAnswers[key.slice(2)]
+          next.inkAnswers[key.slice(2)] = candidate
         }
-        if (candidate && exceedsBudget(next)) throw tooLarge
+        if (exceedsBudget(next)) throw tooLarge
         return next
       })
     } catch (e) {
+      if (e === incompatible) return false
       if (e !== tooLarge) throw e
-      if (!ink) return false
     }
   }
   return false
+}
+
+export function removeInk(day: DayEntry, key: string): DayEntry {
+  if (key === 'note') return { ...day, ink: undefined }
+  const answers = { ...day.inkAnswers }
+  delete answers[key.slice(2)]
+  return { ...day, inkAnswers: answers }
 }

@@ -23,3 +23,15 @@ it('A5 an empty editor result cannot erase oversized historical ink', async () =
   expect(await saveBudgetedInk('note', null, save)).toBe(false)
   expect(day).toBe(original)
 })
+
+it.each(['pk', 'web'] as const)('R2-A4 keeps %s original on empty or incompatible save', async fmt => {
+  const original = { png: 'preview', drawing: 'original', fmt }
+  let day: DayEntry = { ...emptyDay(), ink: original }
+  const edit = (change: (entry: DayEntry) => DayEntry) => { day = change(day); return true }
+  expect(await saveBudgetedInk('note', null, edit)).toBe(false)
+  const other = { png: 'copy', drawing: 'new', fmt: fmt === 'pk' ? 'web' as const : 'pk' as const }
+  expect(await saveBudgetedInk('note', other, edit)).toBe(false)
+  expect(await saveBudgetedInk('q:copy:fixture', other, edit)).toBe(true)
+  expect(day.ink).toEqual(original)
+  expect(day.inkAnswers?.['copy:fixture']).toEqual(other)
+})
