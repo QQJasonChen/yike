@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { useStoredEntry } from './useStoredEntry'
 import { TextField } from './fields'
 import HabitHeatmap from './HabitHeatmap'
-import { addDays, loadDay, saveDay, toDateKey } from './storage'
+import { addDays, habitStats, loadDay, saveDay, toDateKey } from './storage'
 import { DayEntry, Settings } from './types'
+import { useExternalPrefix } from './useExternalKey'
 
 // 一週檢視：習慣 × 7 天勾選表 + 近半年熱力圖
 const WD = ['一', '二', '三', '四', '五', '六', '日']
@@ -18,6 +19,19 @@ export default function HabitWeek({ mondayKey, settings, onSettingsChange }: Pro
   const [newHabit, setNewHabit] = useState('')
   const todayKey = toDateKey(new Date())
   const dayKeys = Array.from({ length: 7 }, (_, i) => addDays(mondayKey, i))
+  
+  // 監聽 day 資料變化，觸發統計重算
+  const externalDays = useExternalPrefix('pp:day:')
+  
+  // 計算每個習慣的統計（使用 useMemo 避免每次渲染都重算）
+  const statsMap = useMemo(() => {
+    void externalDays // 當 day 資料變化時重算
+    const map = new Map<string, ReturnType<typeof habitStats>>()
+    for (const habit of settings.habits) {
+      map.set(habit, habitStats(habit, todayKey))
+    }
+    return map
+  }, [settings.habits, todayKey, externalDays])
 
   const addHabit = () => {
     const name = newHabit.trim()
@@ -53,21 +67,41 @@ export default function HabitWeek({ mondayKey, settings, onSettingsChange }: Pro
               </tr>
             </thead>
             <tbody>
-              {settings.habits.map((h) => (
-                <tr key={h}>
-                  <td className="hw-name-col">
-                    {h}
-                    <button className="hw-del" title="移除習慣" onClick={() => removeHabit(h)}>
-                      ✕
-                    </button>
-                  </td>
-                  {dayKeys.map((k) => (
-                    <td key={k} className={k === todayKey ? 'today' : ''}>
-                      <HabitCheck dayKey={k} habit={h} />
+              {settings.habits.map((h) => {
+                const stats = statsMap.get(h)
+                return (
+                  <tr key={h}>
+                    <td className="hw-name-col">
+                      <div className="hw-name-row">
+                        <span className="hw-name">{h}</span>
+                        <button className="hw-del" title="移除習慣" onClick={() => removeHabit(h)}>
+                          ✕
+                        </button>
+                      </div>
+                      {stats && (
+                        <div className="hw-stats">
+                          <span className="hw-stat" title="累積完成次數">
+                            累積 {stats.totalCount} 次
+                          </span>
+                          <span className="hw-stat" title="目前連續天數">
+                            連續 {stats.currentStreak} 天
+                          </span>
+                          {stats.bestStreak > 0 && (
+                            <span className="hw-stat-best" title="最佳連續天數">
+                              最佳 {stats.bestStreak} 天
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </td>
-                  ))}
-                </tr>
-              ))}
+                    {dayKeys.map((k) => (
+                      <td key={k} className={k === todayKey ? 'today' : ''}>
+                        <HabitCheck dayKey={k} habit={h} />
+                      </td>
+                    ))}
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>

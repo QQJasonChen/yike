@@ -3260,12 +3260,47 @@ button.wk-head:hover {
   font-size: 15px;
   color: var(--ink);
   white-space: nowrap;
+  vertical-align: top;
+}
+
+.hw-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hw-name {
+  flex: 1;
+}
+
+.hw-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 11px;
+  font-family: var(--eng);
+  color: var(--ink-soft);
+}
+
+.hw-stat {
+  display: inline-block;
+  padding: 2px 6px;
+  background: rgba(184, 146, 62, 0.08);
+  border-radius: 3px;
+}
+
+.hw-stat-best {
+  display: inline-block;
+  padding: 2px 6px;
+  background: rgba(111, 143, 106, 0.12);
+  border-radius: 3px;
+  color: var(--sage);
 }
 
 .hw-del {
   color: var(--ink-faint);
   font-size: 11px;
-  margin-left: 8px;
   opacity: 0;
   transition: opacity 0.2s;
 }
