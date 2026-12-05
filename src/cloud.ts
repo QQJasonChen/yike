@@ -167,6 +167,7 @@ export interface SyncResult {
   rejected: number
   conflicts: number
   held: number
+  oversizedKeys?: string[]
   ignored?: number // untrusted/unsupported download rows; never silently report a complete pull
 }
 
@@ -174,11 +175,13 @@ export interface SyncResult {
 export const syncStatusMessage = (result: SyncResult): string => {
   const pending = result.rejected + result.held
   const counts = `↓${result.pulled} ↑${result.pushed}`
+  const oversized = result.oversizedKeys?.map(k => k.replace(/^pp:day:/, '')).join('、')
+  const limit = oversized ? `；${oversized} 超過單筆上限，請先匯出備份或縮小內容` : ''
   const conflicts = result.conflicts ? `；保留 ${result.conflicts} 份雲端衝突副本，請到資料備份檢查` : ''
-  if (result.ignored) return `有 ${result.ignored} 筆同步資料格式未支援，已跳過並保留本機內容（${counts}）${pending ? `；尚有 ${pending} 筆未上傳` : ''}${conflicts}；請聯絡客服檢查`
+  if (result.ignored) return `有 ${result.ignored} 筆同步資料格式未支援，已跳過並保留本機內容（${counts}）${pending ? `；尚有 ${pending} 筆未上傳` : ''}${conflicts}${limit}；請聯絡客服檢查`
   return pending
-    ? `尚有 ${pending} 筆未上傳，資料仍在這台裝置（${counts}）${conflicts}`
-    : `已同步（${counts}）${conflicts}`
+    ? `尚有 ${pending} 筆未上傳，資料仍在這台裝置（${counts}）${conflicts}${limit}`
+    : `已同步（${counts}）${conflicts}${limit}`
 }
 
 /** 雙向同步：回傳實際落地、接受、拒絕與保留副本的筆數。 */
@@ -187,6 +190,10 @@ export const syncStatusMessage = (result: SyncResult): string => {
 // 清掉 dirty → A 的舊 upsert 後落庫。伺服器留下 revision 1，而 revision 2 已經
 // 沒有 dirty 可以重推，那筆編輯就永遠消失了。版號只保護「單一請求期間又編輯」，
 // 保護不了兩個請求交錯（Codex 互審第 2 輪 P1）。序列化最省事也最可靠。
+// Keep only key names for this account and session. A previously rejected day
+// retries alone, so normal batches stay cheap and a smaller edit can recover.
+let quotaOwner: string | null = null
+const isolatedKeys = new Set<string>()
 let syncChain: Promise<unknown> = Promise.resolve()
 let syncSlotTimeoutMs = 30_000
 /** 測試用：把「單次同步的上限」調短，免得單元測試真的等 30 秒。 */
@@ -425,78 +432,56 @@ const syncNowInner = async (opts?: {
   //    線上實測過：新版 insert 之後，舊版客戶端的更新被靜默丟掉。
   //    目前部署中的網頁版正是「不送這三個欄位」的舊版，所以這條會真的打到人。
   //    改成走 insert 就不會有任何哨兵落庫。
-  const knownKeys = pushKeys.filter((k) => serverTsRaw[k] !== undefined)
-  const freshKeys = pushKeys.filter((k) => serverTsRaw[k] === undefined)
+  if (quotaOwner !== user.id) { isolatedKeys.clear(); quotaOwner = user.id }
+  for (const key of isolatedKeys) if (!wanted.has(key)) isolatedKeys.delete(key)
+  const normalKeys = pushKeys.filter(k => !isolatedKeys.has(k))
+  const retryAlone = pushKeys.filter(k => isolatedKeys.has(k))
   let accepted = 0
-  let rejected = 0
-  const savedRows: { key: string; updated_at: string; client_rev?: number | string | null }[] = []
 
-  if (freshKeys.length) {
-    const { data: ins, error: insErr } = await withTimeout(
-      (signal) =>
-        db
-          .from('journal')
-          .insert(freshKeys.map(row))
-          .select('key,updated_at,client_rev')
-          .abortSignal(signal),
-      '上傳（新增）'
-    )
-    // 23505＝唯一鍵衝突，代表別台裝置在我 pull 之後也新增了同一個 key。
-    // 這不是錯誤，是「這一輪先讓對方贏」：dirty 留著，下一輪的 pull 會看到雲端那份，
-    // 走衝突副本的路，兩份都留下來。
-    // 其他錯誤（RLS、網路、格式）照舊往上丟，不能吞。
-    if (insErr && insErr.code !== '23505') throw new Error(uploadErrorMessage(insErr))
-    // 撞衝突就什麼都不做：不進 savedRows ⇒ markSynced 看到「有送出版號但沒回任何一列」
-    // 就會保留髒標記（第 5 輪 P0-1 立的規則）。rejected 由下面的
-    // `pushKeys.length - accepted` 統一算出來，這裡不要再累加（會被覆寫，是死碼）。
-    if (!insErr) savedRows.push(...((ins ?? []) as typeof savedRows))
-  }
-
-  if (knownKeys.length) {
-    const { data: saved, error: upErr } = await withTimeout(
-      (signal) =>
-        db
-          .from('journal')
-          .upsert(
-            knownKeys.map((k) => ({ ...row(k), base_updated_at: serverTsRaw[k] })),
-            { onConflict: 'user_id,key' }
-          )
-          .select('key,updated_at,client_rev')
-          .abortSignal(signal),
-      '上傳'
-    )
-    if (upErr) throw new Error(uploadErrorMessage(upErr))
-    savedRows.push(...((saved ?? []) as typeof savedRows))
-  }
-
-  if (pushKeys.length) {
-    // 用伺服器回傳的時間戳對齊本機 meta，並清掉髒標記。
-    // 沒有這一步，本機 meta 會停在客戶端時鐘，下次 pull 又會誤判。
-    // 帶上「送出當下的版號」：markSynced 只清版號沒變的 key，
-    // 推送期間又被編輯過的會保留標記，下次同步帶走。
-    //
-    // 回應回來時如果已經換人了，這些 key 屬於上一個人。照著清 dirty／寫 meta 的話
-    // 會把新帳號剛寫的髒標記刪掉，那一筆從此不會上傳（Codex 互審第 8 輪 P1-6）。
+  const oversizedKeys: string[] = []
+  async function upload(keys: string[], known: boolean): Promise<void> {
+    if (!keys.length) return
     assertStillMine()
-    const confirmedRows = savedRows.filter((r) => isSyncDataKey(r?.key) && isSyncTimestamp(r.updated_at) && sentClientRev[r.key] !== undefined &&
+    const { data, error } = await withTimeout(signal => {
+      const table = db.from('journal')
+      const query = known
+        ? table.upsert(keys.map(k => ({ ...row(k), base_updated_at: serverTsRaw[k] })), { onConflict: 'user_id,key' })
+        : table.insert(keys.map(row))
+      return query.select('key,updated_at,client_rev').abortSignal(signal)
+    }, '上傳')
+    assertStillMine()
+    if (error) {
+      if (error.message.includes('YIKE_JOURNAL_RECORD_LIMIT')) {
+        if (keys.length === 1) {
+          oversizedKeys.push(keys[0])
+          isolatedKeys.add(keys[0])
+        } else {
+          for (const key of keys) await upload([key], known)
+        }
+      } else if (known || error.code !== '23505') throw new Error(uploadErrorMessage(error))
+      return // A competing insert stays dirty until the next pull.
+    }
+
+    // Only acknowledge rows actually returned for this request, before starting
+    // the next upload. A later error or account switch cannot undo this commit.
+    const submitted = new Set(keys)
+    const confirmed = (data ?? []).filter(r => submitted.has(r?.key) && isSyncTimestamp(r.updated_at) &&
       (r.client_rev == null || Number(r.client_rev) === sentClientRev[r.key]))
-    markSynced(confirmedRows, pushedRevs, sentClientRev)
-    // 伺服器確認收下了，就不必再靠記憶體閘門保護（不清的話這個 key 在本次執行期間
-    // 每一次 pull 都會被當成髒的，雲端新版永遠只進副本）（第 8 輪 P1-5）。
-    for (const r of confirmedRows) {
-      // 閘門期間仍可編輯；回應只確認送出的版本，不能解除新版草稿的保護。
+    if (confirmed.length) markSynced(confirmed, pushedRevs, sentClientRev)
+    for (const r of confirmed) {
+      isolatedKeys.delete(r.key)
       if (localStorage.getItem(r.key) === sentRaw[r.key]) clearGate(r.key)
     }
-    // 回報「真的被接受幾筆」。被 trigger 擋下的不算——原本一律回 toPush.length，
-    // 使用者會看到「✓ 已同步 ↑3」然後以為換機安全，其實那幾筆還只在本機
-    //（Codex 互審第 6 輪 P1-2）。
-    accepted = confirmedRows.length
-    rejected = pushKeys.length - accepted
+    accepted += confirmed.length
   }
+  await upload(normalKeys.filter(k => serverTsRaw[k] === undefined), false)
+  await upload(normalKeys.filter(k => serverTsRaw[k] !== undefined), true)
+  for (const key of retryAlone) await upload([key], serverTsRaw[key] !== undefined)
+  const rejected = pushKeys.length - accepted
 
   // holdBack 的 key 沒送出去，所以不在 rejected 裡。不回報的話畫面會顯示
   // 「✓ 已同步」，而使用者剛寫的那一天其實兩邊都還沒對上（Codex 互審第 7 輪 P1-13）。
-  return { pulled, pushed: accepted, rejected, conflicts, held: holdBack.size, ...(ignored ? { ignored } : {}) }
+  return { pulled, pushed: accepted, rejected, conflicts, held: holdBack.size, ...(oversizedKeys.length ? { oversizedKeys } : {}), ...(ignored ? { ignored } : {}) }
 }
 
 let pushTimer: ReturnType<typeof setTimeout> | null = null

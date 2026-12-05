@@ -9,9 +9,10 @@ import { quoteForDate } from './quotes'
 import { TextArea, TextField } from './fields'
 import { dayToMarkdown } from './exportMd'
 import { spanToCells } from './Gantt'
+import { saveBudgetedInk } from './inkBudget'
 import { ink } from './ink'
 import InkCanvas from './InkCanvas'
-import { addDays, fromDateKey, loadDay, loadWeek, mondayOf, saveDay, toDateKey } from './storage'
+import { addDays, fromDateKey, getDataOwner, loadDay, loadWeek, mondayOf, saveDay, toDateKey } from './storage'
 import { notifyAvailable, syncBlockReminders } from './notify'
 import { treeTier } from './plantCells'
 import { TIER_NAME } from './plantGlyphs'
@@ -220,18 +221,12 @@ export default function DayView({
   type InkData = { png: string; drawing: string; fmt?: 'pk' | 'web' }
   const currentInk = (key: string): InkData | undefined =>
     key === 'note' ? entry.ink : entry.inkAnswers?.[key.slice(2)]
-  const writeInk = (key: string, data: InkData | null) => {
-    if (key === 'note') {
-      update({ ink: data ?? undefined })
-    } else {
-      const qid = key.slice(2)
-      update((base) => {
-        const m = { ...(base.inkAnswers ?? {}) }
-        if (data) m[qid] = data
-        else delete m[qid]
-        return { inkAnswers: m }
-      })
-    }
+  const inkOwner = getDataOwner()
+  const writeInk = async (key: string, data: InkData | null) => {
+    const saved = await saveBudgetedInk(key, data, change =>
+      getDataOwner() === inkOwner && editEntry(change))
+    if (!saved) window.alert(`${dateKey} 的手寫未存入。請確認仍在同一天與同一帳號；若整天內容超過 400 KiB，請減少筆畫後再試。原紀錄仍保留。`)
+    return saved
   }
   const openInkFor = async (key: string) => {
     const cur = currentInk(key)
@@ -239,7 +234,7 @@ export default function DayView({
       // iPad 原生 PencilKit
       const r = await ink.edit(cur?.fmt === 'pk' ? cur.drawing : undefined)
       if (!r) return
-      writeInk(key, r.png ? { png: r.png, drawing: r.drawing, fmt: 'pk' } : null)
+      await writeInk(key, r.png ? { png: r.png, drawing: r.drawing, fmt: 'pk' } : null)
     } else {
       // 手機/桌機/iPad-Safari：web 畫布
       setInkTarget(key)
@@ -645,9 +640,9 @@ export default function DayView({
         <InkCanvas
           initial={currentInk(inkTarget)?.fmt === 'web' ? currentInk(inkTarget)!.drawing : undefined}
           onCancel={() => setInkTarget(null)}
-          onSave={(png, drawing) => {
-            writeInk(inkTarget, png ? { png, drawing, fmt: 'web' } : null)
-            setInkTarget(null)
+          onSave={async (png, drawing) => {
+            const saved = await writeInk(inkTarget, png ? { png, drawing, fmt: 'web' } : null)
+            if (saved) setInkTarget(null)
           }}
         />
       )}

@@ -340,6 +340,10 @@ export default function SettingsPanel({ settings, onSettingsChange, onClose }: P
                             try {
                               if (hasUnsavedDrafts()) throw new Error('unsaved-draft')
                               const result = await syncNow()
+                              if (result.oversizedKeys?.length) {
+                                setCloudMsg(`已取消登出。${syncStatusMessage(result)}`)
+                                return
+                              }
                               if (result.held || result.rejected || Object.keys(loadDirty()).length || pendingGatedKeys().length)
                                 throw new Error('pending-local-data')
                             } catch {

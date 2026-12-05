@@ -167,9 +167,15 @@ class InkEditorVC: UIViewController {
         let drawingB64 = drawing.dataRepresentation().base64EncodedString()
         var pngB64 = ""
         let b = drawing.bounds
-        if !b.isEmpty {
+        if !drawing.strokes.isEmpty {
             let img = drawing.image(from: b, scale: 2.0)
-            pngB64 = img.pngData()?.base64EncodedString() ?? ""
+            guard let png = img.pngData(), !png.isEmpty else {
+                let alert = UIAlertController(title: "手寫尚未存入", message: "無法產生預覽，請減少筆畫後再試。", preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "繼續編輯", style: .default))
+                present(alert, animated: true)
+                return
+            }
+            pngB64 = png.base64EncodedString()
         }
         dismiss(animated: true) { self.onDone?(pngB64, drawingB64) }
     }
