@@ -12,6 +12,7 @@ import MonthView from './MonthView'
 import QuarterView from './QuarterView'
 import YearView from './YearView'
 import ScheduleView from './ScheduleView'
+import type { GoalAlignTab } from './GoalAlign'
 import LifeView from './LifeView'
 import BizModelView from './BizModelView'
 import HistoryView from './HistoryView'
@@ -282,6 +283,15 @@ export default function App() {
     setTab(t.tab)
     setSearchOpen(false)
     setSearchQuery('')
+  }
+
+  const goToCurrent = (target: GoalAlignTab) => {
+    const now = toDateKey(new Date())
+    if (target === 'day') goTo({ tab: 'day', dateKey: now })
+    else if (target === 'week') goTo({ tab: 'week', mondayKey: mondayOf(now) })
+    else if (target === 'month') goTo({ tab: 'month', monthKey: monthOf(now) })
+    else if (target === 'quarter') goTo({ tab: 'quarter', quarterKey: quarterOf(now) })
+    else if (target === 'year') goTo({ tab: 'year', yearNum: Number(now.slice(0, 4)) })
   }
   // 首次開啟引導：沒看過、且還沒有任何一天的資料（老用戶不打擾）
   const [showOnboarding, setShowOnboarding] = useState(() => {
@@ -570,7 +580,7 @@ export default function App() {
           }}
         />
       )}
-      {tab === 'schedule' && <ScheduleView />}
+      {tab === 'schedule' && <ScheduleView onNavigate={goToCurrent} />}
       {tab === 'life' && <LifeView />}
       {tab === 'biz' && <BizModelView />}
       {tab === 'history' && (

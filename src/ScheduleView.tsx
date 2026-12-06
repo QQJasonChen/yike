@@ -3,6 +3,7 @@ import { useStoredEntry } from './useStoredEntry'
 // 資料沿用各層的 localStorage entry，與對應分頁即時共用。
 import { useEffect, useState } from 'react'
 import Gantt, { spanToCells } from './Gantt'
+import GoalAlign, { type GoalAlignTab } from './GoalAlign'
 import { tierTone } from './ganttTone'
 import {
   addDays,
@@ -50,7 +51,11 @@ const PERIODS: { key: Period; label: string }[] = [
   { key: 'year', label: '年' },
 ]
 
-export default function ScheduleView() {
+interface Props {
+  onNavigate?: (tab: GoalAlignTab) => void
+}
+
+export default function ScheduleView({ onNavigate }: Props = {}) {
   const todayKey = toDateKey(new Date())
   const [period, setPeriod] = useState<Period>('week')
   const [weekKey, setWeekKey] = useState(() => mondayOf(todayKey))
@@ -136,6 +141,10 @@ export default function ScheduleView() {
   return (
     <div className="page">
       <div className="page-inner">
+        <GoalAlign todayKey={todayKey} onNavigate={onNavigate} />
+
+        <div className="ga-divider" aria-hidden="true" />
+
         <div className="sched-tabs">
           {PERIODS.map((p) => (
             <button
