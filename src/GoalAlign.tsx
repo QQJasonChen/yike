@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useExternalPrefix } from './useExternalKey'
 import {
   addDays,
@@ -166,7 +166,7 @@ export default function GoalAlign({ todayKey, onNavigate }: Props) {
       {
         tab: 'day',
         tier: '日',
-        badge: '當期',
+        badge: '今天',
         title: '今天',
         sub: `${monthNum} 月 ${d.getDate()} 日（${WEEKDAYS_CN[d.getDay()]}）`,
         focusText: '',
@@ -179,6 +179,15 @@ export default function GoalAlign({ todayKey, onNavigate }: Props) {
       },
     ]
   }, [baseDateKey, externalKeys])
+
+  // 手機橫向捲動時，一打開就停在「今天」那張（不然要滑 4 次才看得到）；桌面五欄並排不受影響
+  const gridRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const grid = gridRef.current
+    const cur = grid?.querySelector<HTMLElement>('.ga-card.is-current')
+    if (!grid || !cur || grid.scrollWidth <= grid.clientWidth) return
+    grid.scrollLeft += cur.getBoundingClientRect().left - grid.getBoundingClientRect().left
+  }, [todayKey])
 
   return (
     <section className="ga-section" aria-label="目標對齊總覽">
@@ -193,7 +202,7 @@ export default function GoalAlign({ todayKey, onNavigate }: Props) {
         </span>
       </div>
 
-      <div className="ga-grid">
+      <div className="ga-grid" ref={gridRef}>
         {columns.map((col) => {
           const hasContent =
             Boolean(col.focusText) || col.items.length > 0 || Boolean(col.highlight)
