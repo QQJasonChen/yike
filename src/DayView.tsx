@@ -69,13 +69,23 @@ export default function DayView({
     ink.available().then(setInkNative)
   }, [])
   // 今天的週計畫：本週甘特裡有排到「今天」的任務（每日提醒該推進什麼）
-  const todayPlanTasks = useMemo(() => {
+  // 以及最重要任務的對齊提示：優先取本週 intention，否則取本週前 5 項第一個未完成任務
+  const { todayPlanTasks, weekAlignment } = useMemo(() => {
     void externalWeeks // External writes invalidate this storage-derived cache.
     const we = loadWeek(mondayOf(dateKey))
     const wd = (fromDateKey(dateKey).getDay() + 6) % 7 // 一=0 … 日=6
-    return we.tasks
+    const plan = we.tasks
       .filter((t) => t.text.trim() && (t.cells ?? spanToCells(t.span)).includes(wd))
       .map((t) => t.text.trim())
+    const intention = we.intention?.trim()
+    const firstPendingTop = (we.tasks ?? [])
+      .slice(0, 5)
+      .find((t) => !t.done && t.text?.trim())
+      ?.text.trim()
+    return {
+      todayPlanTasks: plan,
+      weekAlignment: intention || firstPendingTop || null,
+    }
   }, [dateKey, externalWeeks])
   const [rolloverDone, setRolloverDone] = useState(false)
   // 今日時間軸：手機預設收起（桌機永遠展開、不顯示切換鈕）
@@ -278,9 +288,17 @@ export default function DayView({
 
   const sectionLabel = (i: number) =>
     i === 0 ? (
-      <div className="label" key={`l${i}`}>
-        <span className="star">★</span> 最重要任務
-        <span className="hint">最不舒服、最常拖延的那一件</span>
+      <div className="label-mit-wrap" key={`l${i}`}>
+        <div className="label">
+          <span className="star">★</span> 最重要任務
+          <span className="hint">最不舒服、最常拖延的那一件</span>
+        </div>
+        {weekAlignment && (
+          <div className="mit-align">
+            <span className="mit-align-dot" aria-hidden="true" />
+            <span className="mit-align-text">對齊：本週 {weekAlignment}</span>
+          </div>
+        )}
       </div>
     ) : i === 1 ? (
       <div className="label" key={`l${i}`}>
