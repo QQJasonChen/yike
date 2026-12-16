@@ -96,6 +96,8 @@ export interface QuarterEntry {
   highlights: string // 本季亮點
 }
 
+export type YearLayout = 'grid' | 'linear'
+
 export interface Settings {
   focusMinutes: number // Focus Time 長度（預設 25，番茄鐘）
   breakMinutes: number // 休息長度（預設 5）
@@ -110,6 +112,7 @@ export interface Settings {
   reminderEnabled: boolean // 每日提醒（僅原生 iOS 生效）
   reminderTime: string // 提醒時間 HH:MM
   focusStyle: 'tree' | 'grid' // Focus 塗格風格：種樹（Forest 式，預設）／稿紙方格
+  yearLayout?: YearLayout // 年頁版面：grid（目前版面，預設）／linear（橫向年曆）
 }
 
 // 預設 routine：精簡 4 個一日骨架（一行剛好放得下；可在設定頁增到 8 個）
@@ -120,12 +123,25 @@ export const DEFAULT_ROUTINES: RoutineItem[] = [
   { emoji: '🏃', label: '運動', start: 18 * 60 + 30, dur: 60, color: 'sage' },
 ]
 
+/** 橫向年曆的事件（跨天／單日／某天）；存在 YearEntry.events */
+export interface YearEvent {
+  id: string
+  title: string
+  color: string // ROUTINE_COLORS 的 palette key
+  start?: string // 'YYYY-MM-DD'
+  end?: string // 'YYYY-MM-DD'
+  month?: number // 0-11，只給「某天」用
+  done?: boolean
+}
+
 export interface YearEntry {
   goals: { text: string; done: boolean; span?: [number, number] | null; cells?: number[] }[] // 年度三大目標；span=月 index 0-11
   monthFocus: string[] // 12 個月，每月一個主題
   /** 年曆上的一句話（生日/死線/里程碑），key = YYYY-MM-DD。
    *  存在 year entry 而非 day entry：未來日期寫事件不會「污染」記錄天數統計 */
   notes: Record<string, string>
+  /** 橫向年曆事件（可選，舊資料沒有時視為空陣列） */
+  events?: YearEvent[]
 }
 
 /** 奧德賽計畫的一條路（《做自己的生命設計師》三種五年人生） */

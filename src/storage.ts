@@ -853,6 +853,36 @@ const planItems = (v: unknown): boolean => textItems(v) && (v as Record<string, 
   optional(t, 'done', (x) => typeof x === 'boolean') &&
   optional(t, 'span', (x) => x === null || (Array.isArray(x) && x.length === 2 && x.every(finiteNumber))) &&
   optional(t, 'cells', (x) => Array.isArray(x) && x.every(finiteNumber)))
+const MAX_YEAR_EVENTS = 500
+const MAX_YEAR_EVENT_TITLE = 200
+const MAX_YEAR_EVENT_ID = 100
+const MAX_YEAR_EVENT_COLOR = 32
+
+const isYearDateString = (v: unknown, year: number): v is string => {
+  if (typeof v !== 'string') return false
+  const m = v.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!m) return false
+  const y = Number(m[1])
+  return y === year && validCalendarDate(y, Number(m[2]), Number(m[3]))
+}
+
+const isValidYearEvents = (v: unknown, year: number): boolean =>
+  Array.isArray(v) &&
+  v.length <= MAX_YEAR_EVENTS &&
+  v.every((e) => {
+    if (!isRecord(e)) return false
+    if (typeof e.id !== 'string' || e.id.length === 0 || e.id.length > MAX_YEAR_EVENT_ID) return false
+    if (typeof e.title !== 'string' || e.title.length > MAX_YEAR_EVENT_TITLE) return false
+    if (typeof e.color !== 'string' || e.color.length === 0 || e.color.length > MAX_YEAR_EVENT_COLOR) return false
+    if (!optional(e, 'done', (x) => typeof x === 'boolean')) return false
+    if (!optional(e, 'start', (x) => isYearDateString(x, year))) return false
+    if (!optional(e, 'end', (x) => isYearDateString(x, year))) return false
+    if (e.end !== undefined && e.start === undefined) return false
+    if (typeof e.start === 'string' && typeof e.end === 'string' && e.start > e.end) return false
+    if (!optional(e, 'month', (x) => typeof x === 'number' && Number.isInteger(x) && x >= 0 && x <= 11)) return false
+    return true
+  })
+
 const normalizeSyncValue = (key: string, value: unknown): unknown =>
   key === 'pp:pipAuto' && typeof value === 'boolean' ? (value ? 1 : 0) : value
 
@@ -904,9 +934,12 @@ const validateDataEntry = (key: string, value: unknown): void => {
     if (!planItems(value.priorities) || !optional(value, 'highlights', (x) => typeof x === 'string')) bad()
     return
   }
-  if (/^pp:year:\d{4}$/.test(key)) {
+  const yearMatch = key.match(/^pp:year:(\d{4})$/)
+  if (yearMatch) {
+    const yearNum = Number(yearMatch[1])
     if (!optional(value, 'goals', planItems) || !optional(value, 'notes', stringMap) ||
-        !optional(value, 'monthFocus', (x) => Array.isArray(x) && x.every((t) => typeof t === 'string'))) bad()
+        !optional(value, 'monthFocus', (x) => Array.isArray(x) && x.every((t) => typeof t === 'string')) ||
+        !optional(value, 'events', (x) => isValidYearEvents(x, yearNum))) bad()
     return
   }
   if (key === LIFE_KEY) {
@@ -930,6 +963,7 @@ const validateDataEntry = (key: string, value: unknown): void => {
       if (['habitName','reminderTime'].includes(k) && typeof v !== 'string') bad()
       if (['focusLock','showRollover','autoLoop','reminderEnabled'].includes(k) && typeof v !== 'boolean') bad()
       if (k === 'focusStyle' && v !== 'tree' && v !== 'grid') bad()
+      if (k === 'yearLayout' && v !== 'grid' && v !== 'linear') bad()
       if (k === 'routines' && (!Array.isArray(v) || !v.every((r) => isRecord(r) && typeof r.label === 'string' && typeof r.emoji === 'string' && finiteNumber(r.start) && finiteNumber(r.dur) && typeof r.color === 'string'))) bad()
     }
     return

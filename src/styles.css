@@ -5799,3 +5799,681 @@ button.mc-month:disabled { cursor: default; }
     scroll-snap-align: start;
   }
 }
+
+/* ---------- 年頁版面切換與橫向年曆（YearLinear） ---------- */
+
+.yr-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rule) 80%, transparent);
+}
+
+.yr-mode-switch button {
+  font-family: var(--serif);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  padding: 5px 13px;
+  border-radius: 999px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.yr-mode-switch button:hover:not(.on) {
+  color: var(--ink);
+}
+
+.yr-mode-switch button.on {
+  background: var(--paper-card);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow:
+    0 1px 4px color-mix(in srgb, var(--ink) 12%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--gold) 45%, transparent);
+}
+
+.page-inner.yr-linear-page {
+  padding-inline: clamp(16px, 2.6vw, 32px);
+}
+
+.yl-root {
+  margin-top: 10px;
+}
+
+.yl-toolbar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-bottom: 10px;
+}
+
+.yl-hint {
+  font-family: var(--hand);
+  font-size: 12.5px;
+  color: var(--ink-faint);
+}
+
+.yl-count {
+  font-family: var(--eng), var(--serif);
+  font-size: 12px;
+  color: var(--gold-deep);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.yl-touch-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--gold) 55%, transparent);
+  background: color-mix(in srgb, var(--gold) 11%, var(--paper-card));
+  font-family: var(--hand);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.yl-touch-actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.yl-touch-btn {
+  font-family: var(--serif);
+  font-size: 12.5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  color: var(--ink-soft);
+  background: var(--paper-card);
+}
+
+.yl-touch-btn.primary {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--paper-card);
+}
+
+.yl-notice {
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--terra) 45%, transparent);
+  background: color-mix(in srgb, var(--terra) 10%, var(--paper-card));
+  font-family: var(--hand);
+  font-size: 13px;
+  color: var(--terra);
+}
+
+.yl-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-card);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
+.yl-board {
+  --yl-month-w: 48px;
+  --yl-sometime-w: 116px;
+  width: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.yl-head-row,
+.yl-row {
+  display: grid;
+  grid-template-columns: var(--yl-month-w) minmax(0, 1fr) var(--yl-sometime-w);
+}
+
+.yl-head-row {
+  border-bottom: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--gold) 6%, var(--paper-card));
+}
+
+.yl-corner {
+  position: sticky;
+  left: 0;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--serif);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: var(--ink-faint);
+  border-right: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--gold) 6%, var(--paper-card));
+}
+
+.yl-day-heads {
+  display: grid;
+  grid-template-columns: repeat(31, minmax(0, 1fr));
+}
+
+.yl-dhead {
+  text-align: center;
+  padding: 7px 0 6px;
+  font-family: var(--eng);
+  font-size: 11px;
+  line-height: 1;
+  color: var(--ink-faint);
+  border-right: 1px solid color-mix(in srgb, var(--rule) 42%, transparent);
+}
+
+.yl-dhead:last-child {
+  border-right: none;
+}
+
+.yl-dhead.mark {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.yl-dhead.today-col {
+  color: var(--gold-deep);
+  font-weight: 700;
+}
+
+.yl-sometime-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--serif);
+  font-size: 11.5px;
+  letter-spacing: 0.14em;
+  color: var(--gold-deep);
+  border-left: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--gold) 6%, var(--paper-card));
+}
+
+.yl-row {
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 82%, transparent);
+  min-height: 44px;
+}
+
+.yl-row:last-child {
+  border-bottom: none;
+}
+
+.yl-month {
+  position: sticky;
+  left: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 4px;
+  font-family: var(--serif);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+  border-right: 1px solid var(--rule);
+  background-color: var(--paper-card);
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--gold) 4%, transparent),
+    color-mix(in srgb, var(--gold) 4%, transparent)
+  );
+}
+
+.yl-row.current-month .yl-month {
+  color: var(--gold-deep);
+  font-weight: 700;
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--gold) 12%, transparent),
+    color-mix(in srgb, var(--gold) 12%, transparent)
+  );
+}
+
+.yl-days-wrap {
+  position: relative;
+  min-height: 44px;
+}
+
+.yl-cells {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(31, minmax(0, 1fr));
+  z-index: 1;
+}
+
+.yl-cell {
+  position: relative;
+  border-right: 1px solid color-mix(in srgb, var(--rule) 42%, transparent);
+  cursor: crosshair;
+  transition: background 0.12s ease;
+}
+
+.yl-cell:last-child {
+  border-right: none;
+}
+
+.yl-cell.weekend {
+  background: color-mix(in srgb, var(--gold) 8%, transparent);
+}
+
+.yl-cell:not(.void):hover {
+  background: color-mix(in srgb, var(--gold) 14%, transparent);
+}
+
+.yl-cell.today {
+  background: color-mix(in srgb, var(--gold) 20%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--gold);
+}
+
+.yl-today-dot {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--gold-deep);
+  pointer-events: none;
+}
+
+.yl-cell.selecting,
+.yl-cell.anchor {
+  background: color-mix(in srgb, var(--gold) 28%, transparent);
+  box-shadow: inset 0 0 0 1px var(--gold-deep);
+}
+
+.yl-cell.void {
+  cursor: default;
+  pointer-events: none;
+  background-color: color-mix(in srgb, var(--paper-deep) 46%, transparent);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 3px,
+    color-mix(in srgb, var(--ink-faint) 16%, transparent) 3px,
+    color-mix(in srgb, var(--ink-faint) 16%, transparent) 4.2px
+  );
+}
+
+.yl-tracks {
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 0 10px;
+}
+
+.yl-lane {
+  display: grid;
+  grid-template-columns: repeat(31, minmax(0, 1fr));
+  align-items: center;
+  min-height: 21px;
+}
+
+.yl-bar {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  height: 21px;
+  margin: 0 2px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ev-color) 16%, var(--paper-card));
+  border: 1px solid color-mix(in srgb, var(--ev-color) 32%, transparent);
+  border-left: 3px solid var(--ev-color);
+  color: var(--ink);
+  font-family: var(--hand);
+  font-size: 11.5px;
+  line-height: 1;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.yl-bar:hover {
+  background: color-mix(in srgb, var(--ev-color) 26%, var(--paper-card));
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.yl-bar.cont-right {
+  margin-right: 0;
+  padding-right: 4px;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  border-right: none;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--ev-color) 16%, var(--paper-card)) 80%,
+    color-mix(in srgb, var(--ev-color) 28%, var(--paper-card))
+  );
+}
+
+.yl-bar.cont-left {
+  margin-left: 0;
+  padding-left: 4px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left: 1.5px dashed color-mix(in srgb, var(--ev-color) 72%, transparent);
+}
+
+.yl-bar.done,
+.yl-single.done,
+.yl-sometime-chip.done {
+  opacity: 0.6;
+}
+
+.yl-bar.done .yl-bar-text,
+.yl-single.done .yl-single-text,
+.yl-sometime-chip.done .yl-sometime-text {
+  text-decoration: line-through;
+}
+
+.yl-bar-text {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yl-cont-mark {
+  flex-shrink: 0;
+  font-family: var(--eng);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ev-color);
+  line-height: 1;
+}
+
+.yl-single {
+  pointer-events: auto;
+  justify-self: start;
+  max-width: 100%;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 21px;
+  margin-left: 2px;
+  padding: 0 6px 0 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--paper-card) 86%, transparent);
+  color: var(--ink);
+  font-family: var(--hand);
+  font-size: 11.5px;
+  line-height: 1;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.yl-single:hover {
+  background: color-mix(in srgb, var(--ev-color) 18%, var(--paper-card));
+}
+
+.yl-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ev-color);
+  flex-shrink: 0;
+}
+
+.yl-single-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 最右欄：「某天」 */
+.yl-sometime {
+  border-left: 1px solid var(--rule);
+  padding: 5px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  background: color-mix(in srgb, var(--paper) 45%, var(--paper-card));
+  cursor: pointer;
+  min-width: 0;
+}
+
+.yl-sometime:hover .yl-sometime-add {
+  opacity: 1;
+  color: var(--gold-deep);
+}
+
+.yl-sometime-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ev-color) 12%, var(--paper-card));
+  border: 1px solid color-mix(in srgb, var(--ev-color) 26%, transparent);
+  color: var(--ink);
+  font-family: var(--hand);
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: left;
+  transition: background 0.15s ease;
+}
+
+.yl-sometime-chip:hover {
+  background: color-mix(in srgb, var(--ev-color) 22%, var(--paper-card));
+}
+
+.yl-sometime-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yl-sometime-add {
+  align-self: flex-end;
+  margin-top: auto;
+  width: 20px;
+  height: 18px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--ink-faint);
+  opacity: 0.45;
+  transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.yl-sometime-add:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--gold) 14%, transparent);
+  color: var(--gold-deep);
+}
+
+/* 事件編輯卡片 */
+.yl-edit-card {
+  gap: 8px;
+}
+
+.yl-edit-meta {
+  margin-top: 2px;
+}
+
+.yl-edit-dates {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.yl-date-field {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+}
+
+.yl-date-field input[type='date'] {
+  font-family: var(--eng), var(--serif);
+  font-size: 13.5px;
+  color: var(--ink);
+  -webkit-text-stroke: 0;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 5px 8px;
+  background: color-mix(in srgb, var(--paper) 45%, var(--paper-card));
+}
+
+.yl-date-field input[type='date']:focus {
+  border-color: var(--gold);
+}
+
+.yl-date-sep {
+  color: var(--ink-faint);
+  margin-top: 16px;
+}
+
+.yl-edit-sometime-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.yl-edit-badge {
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--gold) 14%, transparent);
+  color: var(--gold-deep);
+  white-space: nowrap;
+}
+
+.yl-edit-sometime-row select {
+  flex: 1;
+  font-family: var(--serif);
+  font-size: 13.5px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--paper) 45%, var(--paper-card));
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+
+.yl-edit-done-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.yl-done-toggle {
+  font-family: var(--serif);
+  font-size: 13px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  color: var(--ink-soft);
+  transition: all 0.15s ease;
+}
+
+.yl-done-toggle.on {
+  border-color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 14%, transparent);
+  color: var(--gold-deep);
+  font-weight: 600;
+}
+
+.yl-open-day {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.yl-open-day:hover {
+  color: var(--gold-deep);
+}
+
+.yl-edit-actions {
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
+}
+
+.yl-save-btn {
+  font-family: var(--serif);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper-card);
+  transition: opacity 0.15s ease;
+}
+
+.yl-save-btn:hover {
+  opacity: 0.88;
+}
+
+/* iPad 與窄桌面：一次完整看到 31 天 */
+@media (max-width: 960px) and (min-width: 681px) {
+  .yl-board {
+    --yl-month-w: 40px;
+    --yl-sometime-w: 84px;
+  }
+  .yl-dhead {
+    font-size: 10px;
+  }
+  .yl-month {
+    font-size: 11px;
+  }
+  .yl-bar,
+  .yl-single {
+    font-size: 10.5px;
+    padding-inline: 4px;
+  }
+}
+
+/* 手機（390px 等窄螢幕）：可左右滑動、月份欄 sticky 固定、整頁不水平溢出 */
+@media (max-width: 680px) {
+  .page-inner.yr-linear-page {
+    padding-inline: 14px;
+  }
+  .yl-board {
+    --yl-month-w: 44px;
+    --yl-sometime-w: 112px;
+    min-width: 960px;
+  }
+  .yl-corner,
+  .yl-month {
+    box-shadow: 2px 0 6px color-mix(in srgb, var(--ink) 7%, transparent);
+  }
+  .yl-sometime-add {
+    opacity: 0.72;
+  }
+  .yr-mode-switch button {
+    font-size: 12.5px;
+    padding: 5px 11px;
+  }
+}
