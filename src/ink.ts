@@ -4,7 +4,8 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 
 interface InkNative {
   available(): Promise<{ available: boolean }>
-  edit(opts: { drawing?: string }): Promise<{ png?: string; drawing?: string; cancelled?: boolean }>
+  finish(opts: { session: string }): Promise<void>
+  edit(opts: { drawing?: string; session: string }): Promise<{ png?: string; drawing?: string; cancelled?: boolean }>
 }
 
 const native = registerPlugin<InkNative>('Ink')
@@ -24,15 +25,24 @@ export const ink = {
     return cached
   },
 
-  /** 開啟原生手寫編輯器（可帶入既有筆跡再編輯）。回傳 {png, drawing}，取消回 null */
-  async edit(drawing?: string): Promise<{ png: string; drawing: string } | null> {
-    if (!Capacitor.isNativePlatform()) return null
-    try {
-      const r = await native.edit({ drawing: drawing ?? '' })
-      if (r.cancelled) return null
-      return { png: r.png ?? '', drawing: r.drawing ?? '' }
-    } catch {
-      return null
+  async editAndSave(
+    drawing: string | undefined,
+    save: (ink: { png: string; drawing: string }) => Promise<boolean>,
+  ): Promise<void> {
+    const session = crypto.randomUUID()
+    for (;;) {
+      const result = await native.edit({ drawing, session })
+      if (result.cancelled) return
+      let accepted = false
+      if (result.png && result.drawing) {
+        try { accepted = await save({ png: result.png, drawing: result.drawing }) }
+        catch { /* Reattach to the same canvas so the user can revise or cancel. */ }
+      }
+      if (accepted) {
+        await native.finish({ session })
+        return
+      }
+      drawing = undefined
     }
   },
 }

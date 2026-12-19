@@ -10,7 +10,7 @@ interface Stroke {
 }
 interface Props {
   initial?: string // 筆畫 JSON（fmt=web）
-  onSave: (png: string, drawing: string) => void
+  onSave: (png: string, drawing: string) => void | Promise<void>
   onCancel: () => void
 }
 
@@ -21,6 +21,7 @@ export default function InkCanvas({ initial, onSave, onCancel }: Props) {
   const strokes = useRef<Stroke[]>([])
   const active = useRef<{ id: number; stroke: Stroke } | null>(null)
   const [color, setColor] = useState(COLORS[0])
+  const [saving, setSaving] = useState(false)
   const colorRef = useRef(color)
   colorRef.current = color
 
@@ -70,7 +71,7 @@ export default function InkCanvas({ initial, onSave, onCancel }: Props) {
   }
 
   const down = (e: React.PointerEvent) => {
-    if (active.current) return // 一次只認一支筆（防手掌誤觸）
+    if (saving || active.current) return // 一次只認一支筆（防手掌誤觸）
     e.preventDefault()
     ref.current!.setPointerCapture(e.pointerId)
     const stroke: Stroke = { color: colorRef.current, size: 2.8, pts: [pos(e)] }
@@ -92,16 +93,24 @@ export default function InkCanvas({ initial, onSave, onCancel }: Props) {
     strokes.current = []
     redraw()
   }
-  const save = () => {
+  const save = async () => {
+    if (saving) return
     const c = ref.current!
     const has = strokes.current.some((s) => s.pts.length > 0)
-    onSave(has ? c.toDataURL('image/png').split(',')[1] : '', has ? JSON.stringify(strokes.current) : '')
+    setSaving(true)
+    try {
+      const png = has ? c.toDataURL('image/png').split(',')[1] : ''
+      if (has && !png) throw new Error('preview unavailable')
+      await onSave(png, has ? JSON.stringify(strokes.current) : '')
+    } catch {
+      window.alert('手寫尚未存入，請保留畫布後重試。')
+    } finally { setSaving(false) }
   }
 
   return (
     <div className="inkc-overlay">
       <div className="inkc-bar">
-        <button className="inkc-btn" onClick={onCancel}>
+        <button className="inkc-btn" disabled={saving} onClick={onCancel}>
           取消
         </button>
         <span className="inkc-colors">
@@ -114,10 +123,10 @@ export default function InkCanvas({ initial, onSave, onCancel }: Props) {
             />
           ))}
         </span>
-        <button className="inkc-btn" onClick={clear}>
+        <button className="inkc-btn" disabled={saving} onClick={clear}>
           清除
         </button>
-        <button className="inkc-btn done" onClick={save}>
+        <button className="inkc-btn done" disabled={saving} onClick={save}>
           完成
         </button>
       </div>

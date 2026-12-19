@@ -10,21 +10,9 @@
 //   3. 還是不行 → 把 token 寫進 IndexedDB 備援區，並留在記憶體，登入照樣成功。
 // 讀取順序：記憶體 → localStorage → IndexedDB。移除時三處一起清。
 import { STORE_AUTH, idbAvailable, idbDelete, idbGet, idbSet } from './idb'
-import { archiveLocalBackups } from './storage'
+import { archiveLocalBackups, isQuotaError } from './storage'
 
 const memory = new Map<string, string>()
-
-const isQuotaError = (e: unknown): boolean => {
-  if (!(e instanceof Error) && !(typeof DOMException !== 'undefined' && e instanceof DOMException)) return false
-  const err = e as { name?: string; code?: number; message?: string }
-  return (
-    err.name === 'QuotaExceededError' ||
-    err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
-    err.code === 22 ||
-    err.code === 1014 ||
-    /quota/i.test(err.message ?? '')
-  )
-}
 
 const tryLocalSet = (key: string, value: string): unknown => {
   try {

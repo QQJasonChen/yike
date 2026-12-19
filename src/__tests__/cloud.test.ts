@@ -84,3 +84,14 @@ describe('activateWithCode 購買證明', () => {
     expect(auth.signInWithPassword).not.toHaveBeenCalled()
   })
 })
+
+it('R2-A2 successful authentication clears local credentials before journal claim', async () => {
+  localStorage.clear()
+  localStorage.setItem('ppl:openaiKey', 'local-fixture')
+  localStorage.setItem('pp:integrations', 'local-fixture')
+  auth.signInWithPassword.mockResolvedValueOnce({ data: { user: { id: 'B' } }, error: null })
+  await signInOrUp('b@example.invalid', 'test-password')
+  expect(localStorage.getItem('ppl:owner')).toBeNull()
+  expect(localStorage.getItem('ppl:openaiKey')).toBeNull()
+  expect(localStorage.getItem('pp:integrations')).toBeNull()
+})
