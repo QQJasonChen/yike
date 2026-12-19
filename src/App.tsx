@@ -574,6 +574,7 @@ export default function App() {
           year={yearNum}
           onYearChange={setYearNum}
           settings={settings}
+          onSettingsChange={updateSettings}
           onOpenDay={(k) => {
             setDateKey(k)
             setTab('day')

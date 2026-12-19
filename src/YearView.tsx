@@ -4,8 +4,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { NameField, TextField } from './fields'
 import HabitHeatmap from './HabitHeatmap'
 import PeriodSummary from './PeriodSummary'
-import { allDayKeys, loadDay, loadYear, mondayOf, saveYear, toDateKey } from './storage'
-import { Settings, YearEntry } from './types'
+import { allDayKeys, loadDay, loadSettings, loadYear, mondayOf, saveSettings, saveYear, toDateKey } from './storage'
+import { Settings, YearEntry, YearLayout } from './types'
+import YearLinear from './YearLinear'
 
 // Year at a Glance：一頁看整年（12 欄 × 31 列熱力格 + 年度目標 + 每月主題）
 const MONTHS = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月']
@@ -14,14 +15,30 @@ interface Props {
   year: number
   onYearChange: (y: number) => void
   settings: Settings
+  onSettingsChange?: (s: Settings) => void
   onOpenDay: (dateKey: string) => void
 }
 
-export default function YearView({ year, onYearChange, settings, onOpenDay }: Props) {
+export default function YearView({ year, onYearChange, settings, onSettingsChange, onOpenDay }: Props) {
   const externalDays = useExternalPrefix('pp:day:')
   const { entry: entry, edit } = useStoredEntry<YearEntry>(`pp:year:${year}`, () => loadYear(String(year)), (value) => saveYear(String(year), value))
   const [editing, setEditing] = useState<{ key: string; mi: number; top: number } | null>(null)
+  const [layout, setLayout] = useState<YearLayout>(() => settings.yearLayout ?? loadSettings().yearLayout ?? 'grid')
   const todayKey = toDateKey(new Date())
+
+  useEffect(() => {
+    if (settings.yearLayout) setLayout(settings.yearLayout)
+  }, [settings.yearLayout])
+
+  const switchLayout = (next: YearLayout) => {
+    setLayout(next)
+    setEditing(null)
+    if (onSettingsChange) {
+      onSettingsChange({ ...settings, yearLayout: next })
+    } else {
+      saveSettings({ ...loadSettings(), yearLayout: next })
+    }
+  }
 
   useEffect(() => {
     setEditing(null)
@@ -72,9 +89,28 @@ export default function YearView({ year, onYearChange, settings, onOpenDay }: Pr
 
   return (
     <div className="page">
-      <div className="page-inner">
+      <div className={`page-inner ${layout === 'linear' ? 'yr-linear-page' : ''}`}>
         <div className="day-head">
-          <div />
+          <div className="yr-mode-switch" role="tablist" aria-label="年頁版面">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={layout === 'grid'}
+              className={layout === 'grid' ? 'on' : ''}
+              onClick={() => switchLayout('grid')}
+            >
+              目前版面
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={layout === 'linear'}
+              className={layout === 'linear' ? 'on' : ''}
+              onClick={() => switchLayout('linear')}
+            >
+              橫向年曆
+            </button>
+          </div>
           <div className="day-nav">
             <button onClick={() => onYearChange(year - 1)} title="前一年">
               ‹
@@ -87,6 +123,16 @@ export default function YearView({ year, onYearChange, settings, onOpenDay }: Pr
 
         <h2 className="section-title">{year}</h2>
         <p className="section-sub">One Year at a Glance — 一頁，看見一整年</p>
+
+        {layout === 'linear' ? (
+          <YearLinear
+            year={year}
+            events={entry.events}
+            onEventsChange={(updater) => update((base) => ({ events: updater(base.events ?? []) }))}
+            onOpenDay={onOpenDay}
+          />
+        ) : (
+          <>
 
         <div className="label">年度目標</div>
         {entry.goals.map((g, i) => (
@@ -257,6 +303,8 @@ export default function YearView({ year, onYearChange, settings, onOpenDay }: Pr
             )
           }).flat()}
         />
+          </>
+        )}
       </div>
     </div>
   )
