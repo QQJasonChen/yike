@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { toDateKey } from './storage'
 import { YearEvent, colorHex } from './types'
 import YearEventEditor from './YearEventEditor'
+import { TextField } from './fields'
 import { useYearEventState } from './useYearEventState'
 import {
   MAX_YEAR_EVENTS,
@@ -19,11 +20,13 @@ interface Props {
   events: YearEvent[] | undefined
   onEventsChange: (updater: (prev: YearEvent[]) => YearEvent[]) => void
   onOpenDay?: (dateKey: string) => void
+  monthFocus?: string[]
+  onMonthFocusChange?: (monthIndex: number, value: string) => void
 }
 
 const DAY_COLS = Array.from({ length: 31 }, (_, i) => i + 1)
 
-export default function YearLinear({ year, events, onEventsChange, onOpenDay }: Props) {
+export default function YearLinear({ year, events, onEventsChange, onOpenDay, monthFocus, onMonthFocusChange }: Props) {
   const {
     safeEvents,
     drag,
@@ -111,7 +114,7 @@ export default function YearLinear({ year, events, onEventsChange, onOpenDay }: 
               ))}
             </div>
             <div className="yl-sometime-head" role="columnheader">
-              某天
+              主題／某天
             </div>
           </div>
 
@@ -265,6 +268,17 @@ export default function YearLinear({ year, events, onEventsChange, onOpenDay }: 
                   data-sometime-month={m.monthIndex}
                   onClick={() => addSometime(m.monthIndex)}
                 >
+                  {onMonthFocusChange && (
+                    <TextField
+                      className="yl-theme"
+                      placeholder="主題"
+                      title={`${m.monthIndex + 1} 月主題`}
+                      value={monthFocus?.[m.monthIndex] ?? ''}
+                      onValue={(v) => onMonthFocusChange(m.monthIndex, v)}
+                      onClick={(e) => e.stopPropagation()}
+                      onPointerDown={(e) => e.stopPropagation()}
+                    />
+                  )}
                   {m.sometime.map((ev) => {
                     const hex = colorHex(ev.color)
                     const label = ev.title.trim() || '未命名事件'

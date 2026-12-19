@@ -6705,3 +6705,31 @@ button.mc-month:disabled { cursor: default; }
     padding: 5px 11px;
   }
 }
+
+/* 橫向年曆右欄最上方：當月主題（與目前版面共用 monthFocus） */
+.yl-theme {
+  width: 100%;
+  min-width: 0;
+  font-family: var(--hand);
+  font-size: 11.5px;
+  color: var(--gold-deep);
+  background: transparent;
+  border: none;
+  border-bottom: 1px dashed color-mix(in srgb, var(--gold) 35%, transparent);
+  padding: 1px 2px 3px;
+  cursor: text;
+}
+.yl-theme::placeholder { color: var(--ink-faint); opacity: 0.6; }
+.yl-theme:focus { outline: none; border-bottom-style: solid; }
+
+/* 目前版面：月份欄底部的「某天」 */
+.yr-someday {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 5px 5px;
+  min-width: 0;
+  background: rgba(184, 146, 62, 0.03);
+}
+.yr-someday .yl-sometime-add { align-self: flex-end; margin-top: 0; }
+.yr-someday:hover .yl-sometime-add { opacity: 1; color: var(--gold-deep); }
