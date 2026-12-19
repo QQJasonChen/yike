@@ -6136,8 +6136,8 @@ button.mc-month:disabled { cursor: default; }
   margin: 0 2px;
   padding: 0 6px;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--ev-color) 16%, var(--paper-card));
-  border: 1px solid color-mix(in srgb, var(--ev-color) 32%, transparent);
+  background: color-mix(in srgb, var(--ev-color) 26%, var(--paper-card));
+  border: 1px solid color-mix(in srgb, var(--ev-color) 46%, transparent);
   border-left: 3px solid var(--ev-color);
   color: var(--ink);
   font-family: var(--hand);
@@ -6149,7 +6149,7 @@ button.mc-month:disabled { cursor: default; }
 }
 
 .yl-bar:hover {
-  background: color-mix(in srgb, var(--ev-color) 26%, var(--paper-card));
+  background: color-mix(in srgb, var(--ev-color) 36%, var(--paper-card));
   box-shadow: 0 1px 4px color-mix(in srgb, var(--ink) 12%, transparent);
 }
 
@@ -6464,6 +6464,14 @@ button.mc-month:disabled { cursor: default; }
     --yl-month-w: 44px;
     --yl-sometime-w: 112px;
     min-width: 960px;
+    padding-right: 10px;
+    box-sizing: content-box;
+  }
+  /* 左右滑動時，橫條名稱貼在月份欄右側，不跟著滑出畫面 */
+  .yl-bar-text {
+    position: sticky;
+    left: calc(var(--yl-month-w) + 6px);
+    flex: 0 1 auto;
   }
   .yl-corner,
   .yl-month {

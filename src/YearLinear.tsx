@@ -230,9 +230,6 @@ export default function YearLinear({ year, events, onEventsChange, onOpenDay }: 
   return (
     <div className="yl-root">
       <div className="yl-toolbar">
-        <span className="yl-hint">
-          拖拉格子建立跨天事件（手機點起始日再點結束日）・點事件編輯・右欄「某天」記未定日期的事
-        </span>
         {safeEvents.length > 0 && (
           <span className="yl-count">共 {safeEvents.length} 筆事件</span>
         )}

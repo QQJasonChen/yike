@@ -122,11 +122,7 @@ export default function YearView({ year, onYearChange, settings, onSettingsChang
         </div>
 
         <h2 className="section-title">{year}</h2>
-        <p className="section-sub">
-          {layout === 'linear'
-            ? 'Linear Year — 一眼看盡整年的日子與旅程'
-            : 'One Year at a Glance — 一頁，看見一整年'}
-        </p>
+        <p className="section-sub">One Year at a Glance — 一頁，看見一整年</p>
 
         {layout === 'linear' ? (
           <YearLinear
