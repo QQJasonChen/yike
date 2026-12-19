@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { loadNotionConfig, saveNotionConfig } from '../integrations'
 import {
   claimDeviceFor, exportConflictAsFile, getDataOwner, getOpenAIKey, importAll,
   listConflicts, loadDay, openSyncGate, restoreBackup, saveConflictCopy, saveDay,
   setDataOwner, setOpenAIKey,
 } from '../storage'
-import { loadNotionConfig, saveNotionConfig } from '../integrations'
 import { emptyDay, emptyTask } from '../types'
 
 const A = 'synthetic-owner-a'
@@ -20,29 +20,11 @@ const file = (data: Record<string, unknown>) => JSON.stringify({ app: 'inkday-pl
 beforeEach(() => { openSyncGate(); localStorage.clear(); setDataOwner(A) })
 
 describe('account transition credentials and independent rescue copies', () => {
-  it('explicitly merging journal data into B never transfers A integration credentials or timer state', () => {
-    saveDay(DATE, day('journal the user explicitly elected to merge'))
-    setOpenAIKey('synthetic-openai-A', 'synthetic-model')
-    saveNotionConfig({ token: 'synthetic-notion-A', parentPageId: 'aaaaaaaa-1111-2222-3333-444444444444', parentUrl: '' })
-    localStorage.setItem('pp:sync', JSON.stringify({ token: 'synthetic-legacy-A' }))
-    localStorage.setItem('ppl:timer', JSON.stringify({ taskText: 'synthetic-A private task' }))
-    const journal = localStorage.getItem(KEY)
-
-    claimDeviceFor(B)
-
-    expect(getDataOwner()).toBe(B)
-    expect(localStorage.getItem(KEY)).toBe(journal)
-    expect(getOpenAIKey()).toBe('')
-    expect(loadNotionConfig()).toBeNull()
-    for (const key of ['ppl:openaiModel', 'pp:sync', 'ppl:timer']) expect(localStorage.getItem(key)).toBeNull()
-  })
-
-  it('first claim and repeat claim by the same user retain their own integration settings', () => {
-    localStorage.removeItem('ppl:owner')
-    setOpenAIKey('synthetic-first-owner', 'synthetic-model')
-    claimDeviceFor(A)
-    claimDeviceFor(A)
-    expect(getOpenAIKey()).toBe('synthetic-first-owner')
+  it('R2-A1 refuses a second UID even when called outside the settings UI', () => {
+    saveDay(DATE, day('original'))
+    expect(() => claimDeviceFor(B)).toThrow('device-owner-mismatch')
+    expect(getDataOwner()).toBe(A)
+    expect(loadDay(DATE).tasks[0].text).toBe('original')
   })
 
   it.each(['import', 'restore'] as const)('%s does not overwrite another owner conflict which shares the incoming ID', (mode) => {
@@ -76,4 +58,17 @@ describe('account transition credentials and independent rescue copies', () => {
       .toEqual(['existing B version', 'imported B version'])
     expect(loadDay(DATE).tasks[0].text).toBe('')
   })
+})
+
+it('R2-A2 first claim clears both integrations and same-UID reconnect survives', () => {
+  localStorage.removeItem('ppl:owner')
+  const config = { token: 'local-token', parentPageId: '0123456789abcdef0123456789abcdef', parentUrl: '' }
+  setOpenAIKey('local-key'); saveNotionConfig(config)
+  claimDeviceFor(B)
+  expect(getOpenAIKey()).toBe('')
+  expect(loadNotionConfig()).toBeNull()
+  setOpenAIKey('B-key'); saveNotionConfig(config)
+  claimDeviceFor(B)
+  expect(getOpenAIKey()).toBe('B-key')
+  expect(loadNotionConfig()?.token).toBe(config.token)
 })

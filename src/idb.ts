@@ -76,6 +76,19 @@ export const idbDelete = async (store: StoreName, key: string): Promise<void> =>
 export const idbKeys = async (store: StoreName): Promise<string[]> =>
   ((await tx<IDBValidKey[]>(store, 'readonly', (s) => s.getAllKeys())) ?? []).map(String)
 
+// Match and delete in the same transaction so a replaced archive is rechecked.
+export const deleteOwnerArchives = async (uid: string): Promise<void> => {
+  await tx(STORE_BACKUPS, 'readwrite', store => {
+    const rows = store.openCursor()
+    rows.onsuccess = () => {
+      const row = rows.result
+      if (!row) return
+      if (row.value?.owner === uid && !row.value.legacy) row.delete()
+      row.continue()
+    }
+  })
+}
+
 export const idbClear = async (store: StoreName): Promise<void> => {
   await tx(store, 'readwrite', (s) => s.clear())
 }

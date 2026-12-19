@@ -11,16 +11,16 @@ vi.mock('../cloud', async () => ({
   ...(await vi.importActual<typeof import('../cloud')>('../cloud')),
   activateWithCode: h.activate, cloudEnabled: () => true,
   currentEmail: h.email, currentUserId: h.uid,
-  deleteAccount: vi.fn(), signInOrUp: h.login, signOut: h.logout,
+  deleteAccount: vi.fn().mockResolvedValue('synthetic-owner'), signInOrUp: h.login, signOut: h.logout,
   startAutoSync: h.start, stopAutoSync: vi.fn(), syncNow: h.sync,
 }))
-vi.mock('../notify', () => ({ notify: { available: () => false } }))
+vi.mock('../notify', () => ({ cancelAllNotifications: vi.fn(), notify: { available: () => false } }))
 vi.mock('../focusLock', () => ({ focusLock: { available: () => false } }))
 vi.mock('../IapPanel', () => ({ default: () => null }))
 
 import SettingsPanel from '../SettingsPanel'
 import { defaultSettings, emptyDay, emptyTask } from '../types'
-import { autoBackup, claimDeviceFor, exportBackupAsFile, getDataOwner, getOpenAIKey, listBackups, loadDay, loadDirty, saveConflictCopy, saveDay, setDataOwner } from '../storage'
+import { autoBackup, discardLocalForNewOwner, exportBackupAsFile, getDataOwner, getOpenAIKey, listBackups, loadDay, loadDirty, saveConflictCopy, saveDay, setDataOwner } from '../storage'
 import { clearUnsavedDrafts, useStoredEntry } from '../useStoredEntry'
 
 let container: HTMLDivElement
@@ -122,7 +122,7 @@ describe('OpenAI verification keeps the initiating account boundary', () => {
     await render(); await fill(keyInput, 'sk-synthetic-owner-a')
     await act(async () => button('驗證並儲存').click())
     await act(async () => {
-      claimDeviceFor('synthetic-owner-b')
+      discardLocalForNewOwner('synthetic-owner-b')
       window.dispatchEvent(new CustomEvent('yike:local-owner-ready', { detail: { owner: 'synthetic-owner-b' } }))
     })
     await act(async () => resolve({ ok: true, model: 'synthetic-model' }))
@@ -132,7 +132,7 @@ describe('OpenAI verification keeps the initiating account boundary', () => {
   it('a stale settings frame cannot verify an A key after the owner already became B', async () => {
     setDataOwner('synthetic-owner-a')
     await render(); await fill(keyInput, 'sk-synthetic-owner-a')
-    claimDeviceFor('synthetic-owner-b')
+    discardLocalForNewOwner('synthetic-owner-b')
     await act(async () => button('驗證並儲存').click())
     expect(h.verify).not.toHaveBeenCalled()
     expect(getOpenAIKey()).toBe('')
@@ -259,4 +259,46 @@ describe('actual Settings backup, owner and sync safety controls', () => {
     expect(container.textContent).toContain('雲端衝突副本（1 份）')
     expect(loadDay('2026-09-01').tasks[0].text).toBe('local')
   })
+})
+
+it('R2-A1 a restored mismatched session can leave without syncing or clearing journals', async () => {
+  setDataOwner('owner-A'); saveDay('2026-09-01', testDay('A journal'))
+  h.email.mockResolvedValue('qa@example.com')
+  await render()
+  expect(button('保留在本機並登出')).toBeDefined()
+  await act(async () => button('用原帳號登入').click())
+  expect(h.sync).not.toHaveBeenCalled()
+  expect(h.logout).toHaveBeenCalledWith('local')
+  expect(button('登入')).toBeDefined()
+  expect(loadDay('2026-09-01').tasks[0].text).toBe('A journal')
+})
+
+
+it('R2-A1 mismatched login keeps the original journal and returns to original-account login', async () => {
+  setDataOwner('owner-A'); saveDay('2026-09-01', testDay('A journal'))
+  h.sync.mockRejectedValueOnce(new Error('device-owner-mismatch'))
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  await render(); await act(async () => button('已經有帳號？直接登入').click())
+  await fill('.sync-box input[type=email]', 'qa@example.com')
+  await fill('.sync-box input[type=password]', 'synthetic-password')
+  await act(async () => button('登入').click())
+  expect(confirm).not.toHaveBeenCalled()
+  expect(h.logout).toHaveBeenCalledOnce()
+  expect(h.sync).toHaveBeenCalledTimes(1)
+  expect(getDataOwner()).toBe('owner-A')
+  expect(loadDay('2026-09-01').tasks[0].text).toBe('A journal')
+  expect(container.textContent).toContain('原帳號')
+  expect(button('登入')).toBeDefined()
+})
+
+it('R2-A3 account deletion in Settings retains the other owner backup', async () => {
+  setDataOwner('owner-A'); saveDay('2026-09-01', testDay('A original')); autoBackup('2026-09-01')
+  setDataOwner('synthetic-owner'); saveDay('2026-09-01', testDay('B original')); autoBackup('2026-09-01', true)
+  h.email.mockResolvedValue('qa@example.com')
+  vi.spyOn(window, 'prompt').mockReturnValue('qa@example.com')
+  await render(); await act(async () => button('永久刪除帳號').click())
+  expect(getDataOwner()).toBeNull()
+  setDataOwner('owner-A')
+  expect(listBackups()).toHaveLength(1)
+  expect(exportBackupAsFile(listBackups()[0].id)).toContain('A original')
 })

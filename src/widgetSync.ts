@@ -4,7 +4,7 @@
 // 純 web / 桌機下是 no-op。widget 端程式在 ios/YikeWidget/，組裝步驟見 docs/WIDGET-SETUP.md。
 
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { addDays, currentStreak, loadDay, mondayOf, saveDay, toDateKey } from './storage'
+import { addDays, currentStreak, getDataOwner, loadDay, mondayOf, saveDay, toDateKey } from './storage'
 import { colorHex, MAX_SEGS, type DayEntry } from './types'
 
 /** widget 互動按鈕（AppIntent）產生的動作，App 回前景時套用到 localStorage */
@@ -13,7 +13,7 @@ export type WidgetAction =
   | { type: 'tick'; date: string; taskIndex?: number }
 
 interface WidgetBridgeNative {
-  update(options: { snapshot: string }): Promise<void>
+  update(options: { snapshot: string; clearAccountState?: boolean }): Promise<void>
   drainActions(): Promise<{ actions: WidgetAction[]; openIntent?: string }>
 }
 
@@ -82,11 +82,13 @@ export const pushWidgetSnapshot = async (): Promise<void> => {
  *  快照存在 App Group 裡，跟 localStorage 是兩個地方：clearForLogout 清掉本機資料之後，
  *  widget 上還是上一個人的最重要任務與整週時間軸，要等下一次 app 進背景才會刷新
  *  ——而接手的人可能根本不會再進背景一次就直接看主畫面。純 web 下是 no-op。 */
+let accountGeneration = 0
 export const clearWidgetSnapshot = async (): Promise<void> => {
   if (!Capacitor.isNativePlatform()) return
+  accountGeneration++
   const empty: WidgetSnapshot = { date: toDateKey(new Date()), mit: '', mitDone: false, tasks: [], blocks: [], streak: 0, week: [] }
   try {
-    await native.update({ snapshot: JSON.stringify(empty) })
+    await native.update({ snapshot: JSON.stringify(empty), clearAccountState: true })
   } catch {
     /* 原生端沒 plugin：本來就沒有 widget 可清 */
   }
@@ -112,8 +114,11 @@ export const applyWidgetAction = (day: DayEntry, action: WidgetAction): DayEntry
 export const drainWidgetActions = async (): Promise<void> => {
   if (!Capacitor.isNativePlatform()) return
   try {
+    const generation = accountGeneration
+    const owner = getDataOwner()
     const { actions, openIntent } = await native.drainActions()
     const todayKey = toDateKey(new Date())
+    if (generation !== accountGeneration || owner !== getDataOwner()) return
     const valid = (actions ?? []).filter((a) => a.date === todayKey)
     if (valid.length) {
       let day = loadDay(todayKey)

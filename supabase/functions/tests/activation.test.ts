@@ -44,7 +44,7 @@ const test = (
   const originalFetch = globalThis.fetch
   Deno.env.get = (key: string) => env[key]
   globalThis.fetch = ((url: string | URL | Request, init?: RequestInit) =>
-    fetcher(String(url), init)) as typeof fetch
+    String(url).endsWith('/rpc/license_activation_available') ? Promise.resolve(json(true)) : fetcher(String(url), init)) as typeof fetch
   try {
     await fn()
   } finally {
@@ -149,7 +149,7 @@ test('oversized forwarded header cannot become an unbounded database limiter key
   async (url, init) => {
     if (url.endsWith('/rpc/rate_limit_bump')) {
       const k = JSON.parse(init?.body as string).k
-      equal(k, 'act:ip:oversized-ip-header')
+      assert(k === 'act:ip:unknown' || k === 'act:ip:unknown:unverified')
       assert(new TextEncoder().encode(k).byteLength <= 200)
       return json(true)
     }

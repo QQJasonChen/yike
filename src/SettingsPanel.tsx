@@ -33,6 +33,7 @@ import {
   BackupMeta,
   allDataKeys,
   clearAllLocalData,
+  clearDeletedAccountData,
   clearSupabaseTokens,
   daysSinceExport,
   discardLocalForNewOwner,
@@ -100,18 +101,20 @@ export default function SettingsPanel({ settings, onSettingsChange, onClose }: P
   // iOS App Store 合規：原生版不得提及外部購買（Gumroad）。原生 → 只走登入；網頁 → 完整購買/序號流程。
   const isNative = Capacitor.isNativePlatform()
   const [authMode, setAuthMode] = useState<'activate' | 'login'>(isNative ? 'login' : 'activate')
-  const [cloudStage, setCloudStage] = useState<'out' | 'in'>('out')
+  const [cloudStage, setCloudStage] = useState<'out' | 'in' | 'mismatch'>('out')
   const [cloudUser, setCloudUser] = useState<string | null>(null)
   const [cloudMsg, setCloudMsg] = useState('')
 
   useEffect(() => {
     if (!cloudEnabled()) return
-    currentEmail().then((e) => {
-      if (e) {
-        setCloudUser(e)
-        setCloudStage('in')
-      }
-    })
+    let active = true
+    void Promise.all([currentEmail(), currentUserId()]).then(([email, uid]) => {
+      if (!active || !email) return
+      setCloudUser(email)
+      const owner = getDataOwner()
+      setCloudStage(owner && uid && owner !== uid ? 'mismatch' : 'in')
+    }).catch(() => {})
+    return () => { active = false }
   }, [])
 
   const cloudAct = async (act: () => Promise<void>) => {
@@ -119,9 +122,29 @@ export default function SettingsPanel({ settings, onSettingsChange, onClose }: P
       setCloudMsg('處理中⋯')
       await act()
     } catch (e) {
-      setCloudMsg(`✗ ${e instanceof Error ? e.message : '失敗'}`)
+      if (e instanceof Error && e.message === 'device-owner-mismatch') {
+        setCloudStage('out')
+        setCloudUser(null)
+        setCloudEmail('')
+        setCloudPw('')
+        setLicense('')
+        setAuthMode('login')
+        setCloudMsg('已登出這個帳號，日記已保留在本機。需要同步時，請用原帳號登入。')
+      } else setCloudMsg(`✗ ${e instanceof Error ? e.message : '失敗'}`)
     }
   }
+
+  const leaveMismatchedSession = (login: boolean) => cloudAct(async () => {
+    stopAutoSync()
+    await signOut('local')
+    setCloudUser(null)
+    setCloudEmail('')
+    setCloudPw('')
+    setAuthMode('login')
+    setCloudStage('out')
+    if (login) setCloudMsg('請用原帳號登入處理這台裝置的日記。')
+    else onClose()
+  })
 
   return (
     <div className="settings-overlay" onClick={onClose}>
@@ -140,6 +163,11 @@ export default function SettingsPanel({ settings, onSettingsChange, onClose }: P
                 雲端同步（帳號制）
               </div>
               <div className="sync-box">
+                {cloudStage === 'mismatch' && <>
+                  <p>這台裝置的日記屬於另一個帳號，已保留在本機。</p>
+                  <button onClick={() => leaveMismatchedSession(false)}>保留在本機並登出</button>
+                  <button onClick={() => leaveMismatchedSession(true)}>用原帳號登入</button>
+                </>}
                 {cloudStage === 'out' && (
                   <>
                     {!isNative && authMode === 'activate' ? (
@@ -190,9 +218,9 @@ export default function SettingsPanel({ settings, onSettingsChange, onClose }: P
                                 if (cloudPw.length < 8) throw new Error('密碼至少 8 碼')
                                 if (hasUnsavedDrafts()) throw new Error('請先複製並保存畫面上尚未儲存的草稿，再開通帳號')
                                 const mode = await activateWithCode(license, cloudEmail, cloudPw)
+                                const r = await syncAfterLogin(cloudEmail)
                                 setCloudUser(cloudEmail)
                                 setCloudStage('in')
-                                const r = await syncAfterLogin(cloudEmail)
                                 window.dispatchEvent(new CustomEvent('yike:local-owner-ready', { detail: { owner: getDataOwner() } }))
                                 window.dispatchEvent(new Event('yike:backup-change'))
                                 await startSyncReporting()
@@ -255,9 +283,9 @@ export default function SettingsPanel({ settings, onSettingsChange, onClose }: P
                               cloudAct(async () => {
                                 if (hasUnsavedDrafts()) throw new Error('請先複製並保存畫面上尚未儲存的草稿，再登入')
                                 const mode = await signInOrUp(cloudEmail, cloudPw)
+                                const r = await syncAfterLogin(cloudEmail)
                                 setCloudUser(cloudEmail)
                                 setCloudStage('in')
-                                const r = await syncAfterLogin(cloudEmail)
                                 window.dispatchEvent(new CustomEvent('yike:local-owner-ready', { detail: { owner: getDataOwner() } }))
                                 window.dispatchEvent(new Event('yike:backup-change'))
                                 await startSyncReporting()
@@ -340,6 +368,10 @@ export default function SettingsPanel({ settings, onSettingsChange, onClose }: P
                             try {
                               if (hasUnsavedDrafts()) throw new Error('unsaved-draft')
                               const result = await syncNow()
+                              if (result.oversizedKeys?.length) {
+                                setCloudMsg(`已取消登出。${syncStatusMessage(result)}`)
+                                return
+                              }
                               if (result.held || result.rejected || Object.keys(loadDirty()).length || pendingGatedKeys().length)
                                 throw new Error('pending-local-data')
                             } catch {
@@ -363,7 +395,7 @@ export default function SettingsPanel({ settings, onSettingsChange, onClose }: P
                         style={{ color: 'var(--terra)' }}
                         onClick={() => {
                           const typed = prompt(
-                            '永久刪除會移除帳號、目前雲端記錄與這台裝置資料，無法用原帳號登入。歷史加密備份、其他裝置與你另存的檔案不會因此立刻消失。\n\n若確定，請輸入你的 Email 以確認刪除：'
+                            '永久刪除會移除帳號、目前雲端記錄與此帳號在這台裝置的資料和備份，無法用原帳號登入。歷史加密備份、其他裝置與你另存的檔案不會因此立刻消失。\n\n若確定，請輸入你的 Email 以確認刪除：'
                           )
                           if (typed == null) return
                           if (typed.trim().toLowerCase() !== (cloudUser ?? '').toLowerCase()) {
@@ -371,10 +403,14 @@ export default function SettingsPanel({ settings, onSettingsChange, onClose }: P
                             return
                           }
                           cloudAct(async () => {
-                            await deleteAccount()
+                            const deleted = await deleteAccount(typed)
+                            clearUnsavedDrafts(deleted)
+                            await clearDeletedAccountData(deleted)
+                            if (getDataOwner() !== null) {
+                              setCloudMsg('已刪除該帳號及其本機備份。')
+                              return
+                            }
                             stopAutoSync()
-                            clearUnsavedDrafts()
-                            await clearAllLocalData()
                             await cancelAllNotifications()
                             await clearWidgetSnapshot()
                             location.reload()
@@ -710,14 +746,20 @@ function OpenAIKeySettings() {
   const account = useRef({ owner: getDataOwner() })
   useEffect(() => {
     const ready = (event: Event) => {
-      const next = (event as CustomEvent<{ owner: string | null }>).detail?.owner
-      if (next === undefined || next !== getDataOwner() || next === account.current.owner) return
+      const reset = event.type === 'yike:credentials-cleared'
+      const next = reset ? getDataOwner() : (event as CustomEvent<{ owner: string | null }>).detail?.owner
+      if (next === undefined || next !== getDataOwner() || (!reset && next === account.current.owner)) return
       account.current = { owner: next }
+      setBusy(false)
       setKey('')
       setMsg('')
     }
     window.addEventListener('yike:local-owner-ready', ready)
-    return () => window.removeEventListener('yike:local-owner-ready', ready)
+    window.addEventListener('yike:credentials-cleared', ready)
+    return () => {
+      window.removeEventListener('yike:local-owner-ready', ready)
+      window.removeEventListener('yike:credentials-cleared', ready)
+    }
   }, [])
   const saved = getOpenAIKey()
   const masked = saved ? `${saved.slice(0, 7)}…${saved.slice(-4)}` : ''
@@ -835,16 +877,19 @@ async function syncAfterLogin(email: string): Promise<SyncResult> {
     return await syncNow({ onUnclaimed: 'reject' })
   } catch (e) {
     const msg = e instanceof Error ? e.message : ''
-    if (msg !== 'device-unclaimed-data' && msg !== 'device-owner-mismatch') throw e
+    if (msg === 'device-owner-mismatch') {
+      stopAutoSync()
+      await signOut('local')
+      throw e
+    }
+    if (msg !== 'device-unclaimed-data') throw e
 
     const uid = await currentUserId()
     if (!uid) throw e
     const beforeOwner = getDataOwner()
     const n = localDataCount()
-    const mine =
-      msg === 'device-owner-mismatch'
-        ? `這台裝置上的 ${n} 筆記錄屬於「另一個帳號」。`
-        : `這台裝置上有 ${n} 筆還沒同步過的本機記錄。`
+    if (beforeOwner !== null) throw new Error('帳號已變更，請重新登入確認')
+    const mine = `這台裝置上有 ${n} 筆還沒同步過的本機記錄。`
     const merge = confirm(
       `${mine}\n\n要把它們合併進 ${email} 這個帳號嗎？\n\n` +
         `「確定」＝合併並上傳到這個帳號。\n` +
@@ -856,8 +901,8 @@ async function syncAfterLogin(email: string): Promise<SyncResult> {
     else {
       discardLocalForNewOwner(uid)
       await cancelAllNotifications() // 上一個人排的行程通知
-      await clearWidgetSnapshot() // 同登出：主畫面 widget 不能留上一個人的任務
     }
+    await clearWidgetSnapshot() // 合併與分開資料兩種換帳號路徑都要清除原生狀態
     return await syncNow()
   }
 }
