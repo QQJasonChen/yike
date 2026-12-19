@@ -138,7 +138,7 @@ Deno.serve(async (req) => {
       return json(200, row(rows[0]))
     }
   } catch (e) {
-    console.error('agent-api', String(e))
+    console.error('agent-api', e instanceof Error ? e.name : 'unknown')
     return json(500, { error: '讀取失敗，請稍後再試' })
   }
   return json(404, { error: '沒有這個端點' })

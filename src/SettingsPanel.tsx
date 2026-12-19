@@ -405,14 +405,19 @@ export default function SettingsPanel({ settings, onSettingsChange, onClose }: P
                           cloudAct(async () => {
                             const deleted = await deleteAccount(typed)
                             clearUnsavedDrafts(deleted)
-                            await clearDeletedAccountData(deleted)
+                            // 封存區清理失敗也要先清通知與 Widget，再把錯誤丟回去，
+                            // 否則下一位使用者會看到前一位的提醒與小工具內容。
+                            let eraseError: unknown = null
+                            try { await clearDeletedAccountData(deleted) } catch (e) { eraseError = e }
                             if (getDataOwner() !== null) {
+                              if (eraseError) throw eraseError
                               setCloudMsg('已刪除該帳號及其本機備份。')
                               return
                             }
                             stopAutoSync()
                             await cancelAllNotifications()
                             await clearWidgetSnapshot()
+                            if (eraseError) throw eraseError
                             location.reload()
                           })
                         }}

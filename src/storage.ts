@@ -19,6 +19,9 @@ import {
 } from './types'
 import { STORE_AUTH, STORE_BACKUPS, deleteOwnerArchives, idbAvailable, idbClear, idbDelete, idbGet, idbKeys, idbSet } from './idb'
 
+/** 只記錯誤種類，不記例外內容，避免日記片段進到 console／當機回報。 */
+const errName = (e: unknown): string => (e instanceof Error ? e.name : typeof e)
+
 export const isQuotaError = (e: unknown): boolean => {
   if (!(e instanceof Error) && !(typeof DOMException !== 'undefined' && e instanceof DOMException)) return false
   const err = e as { name?: string; code?: number; message?: string }
@@ -248,7 +251,7 @@ const markDirty = (key: string) => {
   } catch (e) {
     // 日記本體寫得進去、待上傳標記寫不進去，是最陰險的組合：畫面看起來存好了，
     // 但那筆改動永遠不會上雲，之後還會被 pull 蓋掉（Codex 互審第 6 輪 P1-3）。
-    console.error('待上傳標記寫入失敗', key, e)
+    console.error('待上傳標記寫入失敗', key, errName(e))
     // 光是警告救不了資料：本體存進去了、dirty 沒有，pull 的保護條件看不到這筆修改，
     // 下一次同步就把雲端較舊（或別台較新）的版本蓋上來，連衝突副本都不會留
     //（Codex 互審第 7 輪 P0-9）。gatedKeys 只在記憶體，配額滿也寫得進去，
@@ -321,7 +324,7 @@ const persistGated = () => {
     if (gatedKeys.size === 0) localStorage.removeItem(GATED_KEY)
     else localStorage.setItem(GATED_KEY, JSON.stringify([...gatedKeys]))
   } catch (e) {
-    console.error('閘門清單寫入失敗', e)
+    console.error('閘門清單寫入失敗', errName(e))
     onWriteError?.(GATED_KEY)
   }
 }
@@ -370,7 +373,7 @@ const write = (key: string, value: unknown): boolean => {
   try {
     localStorage.setItem(key, JSON.stringify(value))
   } catch (e) {
-    console.error('本機儲存失敗', key, e)
+    console.error('本機儲存失敗', key, errName(e))
     onWriteError?.(key)
     // 多半是配額滿：把本機快照搬去 IndexedDB 騰出空間，使用者再按一次儲存就進得去。
     void archiveLocalBackups().catch(() => {})
@@ -698,7 +701,7 @@ export const saveConflictCopy = (key: string, value: unknown, serverTs: number):
   } catch (e) {
     // 存不下就要讓呼叫端知道。原本吞掉錯誤、呼叫端照樣把 conflicts 加一並覆蓋雲端，
     // 等於告訴使用者「另一份幫你留著了」而那一份其實已經沒了（Codex 互審第 6 輪 P0-4）。
-    console.error('衝突副本存檔失敗', key, e)
+    console.error('衝突副本存檔失敗', key, errName(e))
     onWriteError?.(key)
     return false
   }

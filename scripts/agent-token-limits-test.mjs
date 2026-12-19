@@ -20,5 +20,13 @@ try {
   await pg.query('update agent_tokens set revoked_at=now() where token_hash=$1',[hash(1)])
   await insert(hash(20))
   await assert.rejects(pg.query('update agent_tokens set revoked_at=null where token_hash=$1',[hash(1)]), { code:'23514' })
-  console.log('PASS token format, label bytes, active token cap, revoke and reactivate')
+  // F2: a row cannot be born revoked, and create→revoke cycles keep at most 20 revoked rows.
+  await assert.rejects(pg.query("insert into agent_tokens(user_id,token_hash,label,revoked_at) select id,$1,'',now() from auth.users", [hash(99)]), { code:'23514' })
+  for (let i=100; i<160; i++) {
+    await pg.query("update agent_tokens set revoked_at=now() where id=(select id from agent_tokens where revoked_at is null order by created_at,id limit 1)")
+    await insert(hash(i))
+  }
+  const { rows: [c] } = await pg.query('select count(*)::int as n, count(*) filter (where revoked_at is null)::int as live from agent_tokens')
+  assert.equal(c.live, 20); assert.ok(c.n <= 40, `total rows ${c.n}`)
+  console.log('PASS token format, label bytes, active token cap, revoke and reactivate, revoked-row cap')
 } finally { await pg.close() }
