@@ -1,6 +1,8 @@
 import { useExternalPrefix } from './useExternalKey'
 import { useStoredEntry } from './useStoredEntry'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import DayPeekPop from './DayPeekPop'
+import { DayPeekAnchor, rectFromElement } from './yearWeekModel'
 import { NameField, TextField } from './fields'
 import HabitHeatmap from './HabitHeatmap'
 import PeriodSummary from './PeriodSummary'
@@ -8,6 +10,7 @@ import { allDayKeys, loadDay, loadSettings, loadYear, mondayOf, saveSettings, sa
 import { Settings, YearEntry, YearEvent, YearLayout, colorHex } from './types'
 import YearEventEditor from './YearEventEditor'
 import YearLinear from './YearLinear'
+import YearWeek from './YearWeek'
 import { useYearEventState } from './useYearEventState'
 import {
   MAX_YEAR_EVENTS,
@@ -17,7 +20,6 @@ import {
   formatEventDateSpan,
   isDateInRange,
   isWeekend,
-  parseDateKey,
 } from './yearLinearModel'
 
 // Year at a Glance：一頁看整年（12 欄 × 31 列熱力格 + 年度目標 + 每月主題）
@@ -28,12 +30,20 @@ interface Props {
   settings: Settings
   onSettingsChange?: (s: Settings) => void
   onOpenDay: (dateKey: string) => void
+  onOpenWeek?: (mondayKey: string) => void
 }
 
-export default function YearView({ year, onYearChange, settings, onSettingsChange, onOpenDay }: Props) {
+export default function YearView({
+  year,
+  onYearChange,
+  settings,
+  onSettingsChange,
+  onOpenDay,
+  onOpenWeek,
+}: Props) {
   const externalDays = useExternalPrefix('pp:day:')
   const { entry: entry, edit } = useStoredEntry<YearEntry>(`pp:year:${year}`, () => loadYear(String(year)), (value) => saveYear(String(year), value))
-  const [editing, setEditing] = useState<{ key: string; mi: number; top: number } | null>(null)
+  const [peek, setPeek] = useState<DayPeekAnchor | null>(null)
   const [overflowPop, setOverflowPop] = useState<{
     key: string
     mi: number
@@ -58,7 +68,7 @@ export default function YearView({ year, onYearChange, settings, onSettingsChang
   )
 
   const dismissGridPopovers = useCallback(() => {
-    setEditing(null)
+    setPeek(null)
     setOverflowPop(null)
   }, [])
 
@@ -89,21 +99,18 @@ export default function YearView({ year, onYearChange, settings, onSettingsChang
     dismissGridPopovers()
   }, [year, dismissGridPopovers])
 
-  // 點格子外側關閉小筆記或溢出清單 popover
+  // 點格子外側關閉溢出清單 popover（日預覽小框由 DayPeekPop 自行處理）
   useEffect(() => {
-    if (!editing && !overflowPop) return
+    if (!overflowPop) return
     const dismiss = (e: MouseEvent) => {
       const target = e.target as Node
-      const pop = document.querySelector('.yr-pop')
-      if (pop && pop.contains(target)) return
       const morePop = document.querySelector('.yr-ev-more-pop')
       if (morePop && morePop.contains(target)) return
-      dismissGridPopovers()
+      setOverflowPop(null)
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') dismissGridPopovers()
+      if (e.key === 'Escape') setOverflowPop(null)
     }
-    // nextTick 避免與開啟 popover 的同一個 click 互相抵消
     const id = setTimeout(() => document.addEventListener('click', dismiss), 0)
     window.addEventListener('keydown', onKey)
     return () => {
@@ -111,7 +118,7 @@ export default function YearView({ year, onYearChange, settings, onSettingsChang
       document.removeEventListener('click', dismiss)
       window.removeEventListener('keydown', onKey)
     }
-  }, [editing, overflowPop, dismissGridPopovers])
+  }, [overflowPop])
 
   const setNote = (key: string, text: string) => {
     edit((prev) => {
@@ -139,17 +146,19 @@ export default function YearView({ year, onYearChange, settings, onSettingsChang
 
   const recordedCount = dayMap.size
 
-  const openNoteForKey = (dateKey: string) => {
-    const parsed = parseDateKey(dateKey)
-    if (!parsed) return
-    const cell = gridRef.current?.querySelector<HTMLElement>(`[data-date="${dateKey}"]`)
+  const openPeekForKey = (dateKey: string) => {
+    const cell = gridRef.current?.querySelector<HTMLElement>(`[data-date="${dateKey}"]`) ?? null
     setOverflowPop(null)
-    setEditing({ key: dateKey, mi: parsed.monthIndex, top: cell?.offsetTop ?? 0 })
+    setPeek({ dateKey, rect: rectFromElement(cell) })
   }
 
   return (
     <div className="page">
-      <div className={`page-inner ${layout === 'linear' ? 'yr-linear-page' : ''}`}>
+      <div
+        className={`page-inner ${
+          layout === 'linear' ? 'yr-linear-page' : layout === 'week' ? 'yr-week-page' : ''
+        }`}
+      >
         <div className="day-head">
           <div className="yr-mode-switch" role="tablist" aria-label="年頁版面">
             <button
@@ -170,6 +179,15 @@ export default function YearView({ year, onYearChange, settings, onSettingsChang
             >
               橫向年曆
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={layout === 'week'}
+              className={layout === 'week' ? 'on' : ''}
+              onClick={() => switchLayout('week')}
+            >
+              週次
+            </button>
           </div>
           <div className="day-nav">
             <button onClick={() => onYearChange(year - 1)} title="前一年">
@@ -189,7 +207,19 @@ export default function YearView({ year, onYearChange, settings, onSettingsChang
             year={year}
             events={entry.events}
             onEventsChange={handleEventsChange}
+            notes={entry.notes}
+            onNoteChange={setNote}
             onOpenDay={onOpenDay}
+          />
+        ) : layout === 'week' ? (
+          <YearWeek
+            year={year}
+            events={entry.events}
+            notes={entry.notes}
+            onNoteChange={setNote}
+            dayMap={dayMap}
+            onOpenDay={onOpenDay}
+            onOpenWeek={onOpenWeek}
           />
         ) : (
           <>
@@ -263,10 +293,10 @@ export default function YearView({ year, onYearChange, settings, onSettingsChang
                 onClick={() => {
                   const a = gridEvents.touchAnchor!
                   gridEvents.setTouchAnchor(null)
-                  openNoteForKey(a)
+                  openPeekForKey(a)
                 }}
               >
-                小筆記
+                預覽
               </button>
               <button
                 type="button"
@@ -357,19 +387,18 @@ export default function YearView({ year, onYearChange, settings, onSettingsChang
                             onPointerDown={(e) => gridEvents.onCellPointerDown(k, e)}
                             onPointerEnter={() => gridEvents.onCellPointerEnter(k)}
                             onClick={(e) => {
-                              const top = (e.currentTarget as HTMLElement).offsetTop
+                              const el = e.currentTarget
                               gridEvents.handleCellClick(k, () => {
                                 setOverflowPop(null)
-                                setEditing({ key: k, mi, top })
+                                setPeek({ dateKey: k, rect: rectFromElement(el) })
                               })
                             }}
                             onKeyDown={(e) => {
                               if (e.target !== e.currentTarget) return
                               if (e.key === 'Enter' || e.key === ' ') {
                                 e.preventDefault()
-                                const top = (e.currentTarget as HTMLElement).offsetTop
                                 setOverflowPop(null)
-                                setEditing({ key: k, mi, top })
+                                setPeek({ dateKey: k, rect: rectFromElement(e.currentTarget) })
                               }
                             }}
                           >
@@ -410,7 +439,7 @@ export default function YearView({ year, onYearChange, settings, onSettingsChang
                                     return
                                   }
                                   const cell = (e.currentTarget as HTMLElement).closest<HTMLElement>('.yr-cell')
-                                  setEditing(null)
+                                  setPeek(null)
                                   setOverflowPop({
                                     key: k,
                                     mi,
@@ -461,38 +490,6 @@ export default function YearView({ year, onYearChange, settings, onSettingsChang
                             />
                           )
                         })}
-                      </div>
-                    )}
-
-                    {editing && editing.mi === mi && (
-                      <div
-                        className="block-pop yr-pop"
-                        style={{
-                          top: Math.max(0, editing.top - 8),
-                          ...(mi < 6 ? { left: 2 } : { right: 2 }),
-                        }}
-                        onClick={(e) => e.stopPropagation()}
-                        onPointerDown={(e) => e.stopPropagation()}
-                      >
-                        <TextField
-                          autoFocus
-                          placeholder="這天的一句話（生日、死線、里程碑⋯）"
-                          value={entry.notes[editing.key] ?? ''}
-                          onValue={(v) => setNote(editing.key, v)}
-                          onKeyDown={(e) => e.key === 'Enter' && setEditing(null)}
-                        />
-                        <div className="pop-actions">
-                          <span className="pop-time">
-                            {Number(editing.key.slice(5, 7))}/{Number(editing.key.slice(8, 10))}
-                          </span>
-                          <span>
-                            <button className="pop-del" onClick={() => onOpenDay(editing.key)}>
-                              打開這天 →
-                            </button>
-                            {'　'}
-                            <button onClick={() => setEditing(null)}>完成</button>
-                          </span>
-                        </div>
                       </div>
                     )}
 
@@ -547,6 +544,16 @@ export default function YearView({ year, onYearChange, settings, onSettingsChang
             })}
           </div>
         </div>
+
+        {peek && (
+          <DayPeekPop
+            anchor={peek}
+            note={entry.notes[peek.dateKey] ?? ''}
+            onNoteChange={setNote}
+            onOpenDay={onOpenDay}
+            onClose={() => setPeek(null)}
+          />
+        )}
 
         {gridEvents.editing && (
           <YearEventEditor

@@ -6705,3 +6705,609 @@ button.mc-month:disabled { cursor: default; }
     padding: 5px 11px;
   }
 }
+
+/* ---------- 年頁週次版面（YearWeek）與共用預覽小框（DayPeekPop） ---------- */
+
+.yl-cell:not(.void) {
+  cursor: pointer;
+}
+
+.page-inner.yr-week-page {
+  padding-inline: clamp(16px, 2.6vw, 32px);
+}
+
+.yw-root {
+  margin-top: 12px;
+  width: 100%;
+  max-width: 100%;
+}
+
+.yw-board {
+  --yw-week-w: 58px;
+  --yw-int-w: minmax(148px, 210px);
+  width: 100%;
+  max-width: 100%;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-card);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 5%, transparent);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.yw-head-row,
+.yw-row {
+  display: grid;
+  grid-template-columns: var(--yw-week-w) minmax(0, 1fr) var(--yw-int-w);
+  width: 100%;
+}
+
+.yw-head-row {
+  border-bottom: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--gold) 6%, var(--paper-card));
+}
+
+.yw-whead,
+.yw-int-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 4px;
+  font-family: var(--serif);
+  font-size: 11.5px;
+  letter-spacing: 0.12em;
+  color: var(--ink-soft);
+}
+
+.yw-whead {
+  border-right: 1px solid var(--rule);
+}
+
+.yw-int-head {
+  border-left: 1px solid var(--rule);
+  justify-content: flex-start;
+  padding-inline: 10px;
+}
+
+.yw-day-heads {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-width: 0;
+}
+
+.yw-dhead {
+  text-align: center;
+  padding: 7px 2px;
+  font-family: var(--serif);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-soft);
+  border-right: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
+}
+
+.yw-dhead:last-child {
+  border-right: none;
+}
+
+/* 週末欄頭清楚區分（暖金底＋深金字） */
+.yw-dhead.weekend {
+  background: color-mix(in srgb, var(--gold) 16%, var(--paper-card));
+  color: var(--gold-deep);
+  font-weight: 700;
+}
+
+.yw-row {
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 72%, transparent);
+}
+
+.yw-row:last-child {
+  border-bottom: none;
+}
+
+.yw-wcol {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 4px 3px;
+  font-family: var(--eng);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  border-right: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--gold) 4%, var(--paper-card));
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.yw-wcol.cross {
+  font-family: var(--serif), var(--eng);
+  font-size: 10px;
+  color: var(--ink-faint);
+}
+
+.yw-wcol:hover {
+  background: color-mix(in srgb, var(--gold) 15%, var(--paper-card));
+  color: var(--gold-deep);
+}
+
+.yw-row.current-week .yw-wcol {
+  color: var(--gold-deep);
+  font-weight: 700;
+  background: color-mix(in srgb, var(--gold) 14%, var(--paper-card));
+}
+
+.yw-days-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.yw-cells {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-width: 0;
+  height: 100%;
+}
+
+.yw-cell {
+  position: relative;
+  min-width: 0;
+  min-height: 36px;
+  padding: 3px 5px 10px;
+  border-right: 1px solid color-mix(in srgb, var(--rule) 48%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  cursor: pointer;
+  overflow: hidden;
+  transition: background-color 0.14s ease;
+}
+
+.yw-cell:last-child {
+  border-right: none;
+}
+
+/* 月份交替極淡紙色（奇數月奶油白、偶數月暖淺紙） */
+.yw-cell.m-odd {
+  background-color: var(--paper-card);
+}
+
+.yw-cell.m-even {
+  background-color: color-mix(in srgb, var(--paper-deep) 56%, var(--paper-card));
+}
+
+/* 月份交界細線 */
+.yw-cell.mb-left {
+  border-left: 1.5px solid color-mix(in srgb, var(--gold-deep) 38%, var(--rule));
+}
+
+.yw-cell.mb-top {
+  box-shadow: inset 0 1.5px 0 color-mix(in srgb, var(--gold-deep) 36%, var(--rule));
+}
+
+/* 非本年日子淡化留空 */
+.yw-cell.out {
+  cursor: default;
+  pointer-events: none;
+  background-color: color-mix(in srgb, var(--paper-deep) 55%, transparent);
+  opacity: 0.45;
+}
+
+.yw-cell.out.weekend {
+  background-color: color-mix(in srgb, var(--gold) 10%, var(--paper-deep));
+}
+
+/* 記錄深淺（沿用目前版面 lv0–lv5） */
+.yw-cell.lv0 { background-color: rgba(184, 146, 62, 0.11); }
+.yw-cell.lv1 { background-color: rgba(184, 146, 62, 0.2); }
+.yw-cell.lv2 { background-color: rgba(184, 146, 62, 0.34); }
+.yw-cell.lv3 { background-color: rgba(184, 146, 62, 0.5); color: var(--ink); }
+.yw-cell.lv4 { background-color: rgba(150, 115, 43, 0.66); color: #fff; }
+.yw-cell.lv5 { background-color: var(--gold-deep); color: #fff; }
+
+/* 週末底色與斜紋：確保在奇偶月交替底色上都一眼可辨，且不蓋掉 lv0–lv5 深淺 */
+.yw-cell.weekend {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 4px,
+    color-mix(in srgb, var(--gold-deep) 9%, transparent) 4px,
+    color-mix(in srgb, var(--gold-deep) 9%, transparent) 5px
+  );
+}
+
+.yw-cell.lv-1.m-odd.weekend {
+  background-color: color-mix(in srgb, var(--gold) 13%, var(--paper-card));
+}
+
+.yw-cell.lv-1.m-even.weekend {
+  background-color: color-mix(in srgb, var(--gold) 15%, var(--paper-deep));
+}
+
+.yw-cell.weekend .yw-d {
+  color: var(--gold-deep);
+  font-weight: 600;
+}
+
+.yw-cell.lv4.weekend,
+.yw-cell.lv5.weekend {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 4px,
+    color-mix(in srgb, var(--paper-card) 15%, transparent) 4px,
+    color-mix(in srgb, var(--paper-card) 15%, transparent) 5px
+  );
+}
+
+.yw-cell.lv4 .yw-d,
+.yw-cell.lv5 .yw-d {
+  color: #fff;
+}
+
+.yw-cell.lv4.weekend .yw-d,
+.yw-cell.lv5.weekend .yw-d {
+  color: var(--gold-soft);
+}
+
+.yw-cell:not(.out):hover {
+  outline: 1.5px solid var(--gold);
+  outline-offset: -1.5px;
+  z-index: 2;
+}
+
+/* 今天：沿用現有金框強調 */
+.yw-cell.today {
+  z-index: 3;
+  box-shadow: inset 0 0 0 2px var(--gold);
+  background-color: color-mix(in srgb, var(--gold) 20%, var(--paper-card));
+}
+
+.yw-cell.today .yw-d {
+  color: var(--gold-deep);
+  font-weight: 700;
+}
+
+.yw-cell-top {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.yw-d {
+  font-family: var(--eng);
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  flex-shrink: 0;
+}
+
+.yw-cell.noted .yw-d {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.yw-cell.lv4.noted .yw-d,
+.yw-cell.lv5.noted .yw-d {
+  color: #fff;
+}
+
+.yw-mbadge {
+  font-family: var(--serif);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  padding: 0 3px;
+  border-radius: 3px;
+  color: var(--gold-deep);
+  background: color-mix(in srgb, var(--gold) 18%, transparent);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.yw-cell.lv4 .yw-mbadge,
+.yw-cell.lv5 .yw-mbadge {
+  color: var(--paper-card);
+  background: color-mix(in srgb, var(--paper-card) 22%, transparent);
+}
+
+.yw-note-dot {
+  display: none;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--gold-deep);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.yw-cell.lv4 .yw-note-dot,
+.yw-cell.lv5 .yw-note-dot {
+  background: var(--paper-card);
+}
+
+.yw-note {
+  font-family: var(--hand);
+  font-size: 10px;
+  line-height: 1.25;
+  color: var(--gold-deep);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.yw-cell.lv4 .yw-note,
+.yw-cell.lv5 .yw-note {
+  color: #fff;
+}
+
+/* 年度事件底部細彩條（跨格連續，不搶點擊） */
+.yw-ev-layer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2px;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-auto-rows: 3px;
+  row-gap: 1.5px;
+  pointer-events: none;
+}
+
+.yw-ev-bar {
+  height: 3px;
+  margin: 0 2px;
+  border-radius: 2px;
+  background: var(--ev-color);
+  opacity: 0.9;
+}
+
+.yw-ev-bar.cont-left {
+  margin-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.yw-ev-bar.cont-right {
+  margin-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.yw-ev-bar.done {
+  opacity: 0.4;
+}
+
+/* 右側週意圖欄 */
+.yw-int {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 4px 10px;
+  border-left: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--paper) 38%, var(--paper-card));
+  text-align: left;
+  transition: background-color 0.15s ease;
+}
+
+.yw-int:hover {
+  background: color-mix(in srgb, var(--gold) 12%, var(--paper-card));
+}
+
+.yw-int-text {
+  font-family: var(--hand);
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ink-write);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  width: 100%;
+}
+
+/* 共用預覽小框（DayPeekPop） */
+.peek-pop {
+  position: fixed;
+  z-index: 80;
+  width: min(276px, calc(100vw - 24px));
+  padding: 11px 12px 10px;
+}
+
+.peek-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.peek-date {
+  font-family: var(--eng), var(--serif);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--gold-deep);
+}
+
+.peek-count {
+  font-family: var(--eng);
+  font-size: 11.5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--gold) 14%, transparent);
+  color: var(--gold-deep);
+  line-height: 1.35;
+}
+
+.peek-pop .peek-note-input {
+  font-size: 14.5px;
+  margin-bottom: 8px;
+}
+
+.peek-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 0 8px;
+  margin-bottom: 6px;
+  border-bottom: 1px dotted var(--rule);
+}
+
+.peek-mit {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-family: var(--hand);
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.peek-mit-mark {
+  font-size: 11px;
+  color: var(--gold-deep);
+  flex-shrink: 0;
+}
+
+.peek-mit-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.peek-mit.done .peek-mit-text {
+  text-decoration: line-through;
+  color: var(--ink-faint);
+}
+
+.peek-diary {
+  font-family: var(--hand);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+  word-break: break-word;
+}
+
+.peek-actions {
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.peek-actions-left,
+.peek-actions-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.peek-add-ev {
+  font-family: var(--serif);
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--gold) 55%, var(--rule));
+  background: color-mix(in srgb, var(--gold) 10%, var(--paper-card));
+  color: var(--gold-deep);
+  white-space: nowrap;
+  transition: background-color 0.15s ease;
+}
+
+.peek-add-ev:hover {
+  background: color-mix(in srgb, var(--gold) 20%, var(--paper-card));
+}
+
+.peek-open-day {
+  white-space: nowrap;
+}
+
+.peek-done {
+  font-family: var(--serif);
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.peek-done:hover {
+  color: var(--ink);
+}
+
+/* 平板寬度：週意圖縮成窄單行省略號 */
+@media (max-width: 920px) and (min-width: 681px) {
+  .yw-board {
+    --yw-week-w: 52px;
+    --yw-int-w: 124px;
+  }
+  .yw-int {
+    padding: 4px 7px;
+  }
+}
+
+/* 手機（390px 等窄螢幕）：7 欄＋週次欄完整置入、零水平溢出、隱藏週意圖欄 */
+@media (max-width: 680px) {
+  .page-inner.yr-week-page {
+    padding-inline: 10px;
+  }
+  .yw-board {
+    --yw-week-w: 42px;
+  }
+  .yw-head-row,
+  .yw-row {
+    grid-template-columns: var(--yw-week-w) minmax(0, 1fr);
+  }
+  .yw-int-head,
+  .yw-int {
+    display: none;
+  }
+  .yw-whead {
+    font-size: 10.5px;
+    padding: 6px 2px;
+  }
+  .yw-dhead {
+    font-size: 10.5px;
+    padding: 6px 0;
+  }
+  .yw-wcol {
+    font-size: 10px;
+    padding: 3px 2px;
+    letter-spacing: -0.02em;
+  }
+  .yw-wcol.cross {
+    font-size: 9px;
+  }
+  .yw-cell {
+    min-height: 34px;
+    padding: 2px 2px 8px;
+  }
+  .yw-cell-top {
+    gap: 1.5px;
+    flex-wrap: wrap;
+  }
+  .yw-d {
+    font-size: 10.5px;
+  }
+  .yw-mbadge {
+    font-size: 8.5px;
+    padding: 0 2px;
+  }
+  .yw-note {
+    display: none;
+  }
+  .yw-note-dot {
+    display: inline-block;
+  }
+}
+
+@media (max-width: 420px) {
+  .yr-mode-switch button {
+    font-size: 12px;
+    padding: 5px 9px;
+    letter-spacing: 0.03em;
+  }
+}

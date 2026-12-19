@@ -96,7 +96,7 @@ export interface QuarterEntry {
   highlights: string // 本季亮點
 }
 
-export type YearLayout = 'grid' | 'linear'
+export type YearLayout = 'grid' | 'linear' | 'week'
 
 export interface Settings {
   focusMinutes: number // Focus Time 長度（預設 25，番茄鐘）
@@ -112,7 +112,7 @@ export interface Settings {
   reminderEnabled: boolean // 每日提醒（僅原生 iOS 生效）
   reminderTime: string // 提醒時間 HH:MM
   focusStyle: 'tree' | 'grid' // Focus 塗格風格：種樹（Forest 式，預設）／稿紙方格
-  yearLayout?: YearLayout // 年頁版面：grid（目前版面，預設）／linear（橫向年曆）
+  yearLayout?: YearLayout // 年頁版面：grid（目前版面，預設）／linear（橫向年曆）／week（週次）
 }
 
 // 預設 routine：精簡 4 個一日骨架（一行剛好放得下；可在設定頁增到 8 個）
