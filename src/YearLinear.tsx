@@ -1,4 +1,6 @@
-import { useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import DayPeekPop from './DayPeekPop'
+import { DayPeekAnchor, rectFromElement } from './yearWeekModel'
 import { toDateKey } from './storage'
 import { YearEvent, colorHex } from './types'
 import YearEventEditor from './YearEventEditor'
@@ -18,12 +20,30 @@ interface Props {
   year: number
   events: YearEvent[] | undefined
   onEventsChange: (updater: (prev: YearEvent[]) => YearEvent[]) => void
+  notes?: Record<string, string>
+  onNoteChange?: (dateKey: string, text: string) => void
   onOpenDay?: (dateKey: string) => void
 }
 
 const DAY_COLS = Array.from({ length: 31 }, (_, i) => i + 1)
 
-export default function YearLinear({ year, events, onEventsChange, onOpenDay }: Props) {
+export default function YearLinear({
+  year,
+  events,
+  onEventsChange,
+  notes,
+  onNoteChange,
+  onOpenDay,
+}: Props) {
+  const [peek, setPeek] = useState<DayPeekAnchor | null>(null)
+  const boardRef = useRef<HTMLDivElement | null>(null)
+
+  const dismissPeek = useCallback(() => setPeek(null), [])
+
+  useEffect(() => {
+    setPeek(null)
+  }, [year])
+
   const {
     safeEvents,
     drag,
@@ -45,7 +65,8 @@ export default function YearLinear({ year, events, onEventsChange, onOpenDay }: 
     year,
     events,
     onEventsChange,
-    commitSingleClick: true,
+    commitSingleClick: false,
+    onEventInteractionStart: dismissPeek,
   })
 
   const months = useMemo(() => buildYearLinearLayout(safeEvents, year), [safeEvents, year])
@@ -63,9 +84,21 @@ export default function YearLinear({ year, events, onEventsChange, onOpenDay }: 
       {touchAnchor && (
         <div className="yl-touch-banner" role="status">
           <span>
-            已選起始日 <strong>{anchorLabel}</strong> — 再點結束日建立跨天事件
+            <strong>{anchorLabel}</strong> →
           </span>
           <span className="yl-touch-actions">
+            <button
+              type="button"
+              className="yl-touch-btn"
+              onClick={() => {
+                const a = touchAnchor
+                setTouchAnchor(null)
+                const cell = boardRef.current?.querySelector<HTMLElement>(`[data-date="${a}"]`) ?? null
+                setPeek({ dateKey: a, rect: rectFromElement(cell) })
+              }}
+            >
+              預覽
+            </button>
             <button
               type="button"
               className="yl-touch-btn primary"
@@ -91,7 +124,7 @@ export default function YearLinear({ year, events, onEventsChange, onOpenDay }: 
       )}
 
       <div className="yl-scroll">
-        <div className="yl-board" role="grid" aria-label={`${year} 年橫向年曆`}>
+        <div className="yl-board" ref={boardRef} role="grid" aria-label={`${year} 年橫向年曆`}>
           {/* 頂部日期列 */}
           <div className="yl-head-row" role="row">
             <div className="yl-corner" role="columnheader" aria-label="月份">
@@ -163,7 +196,7 @@ export default function YearLinear({ year, events, onEventsChange, onOpenDay }: 
                         <div
                           key={d}
                           role="gridcell"
-                          tabIndex={-1}
+                          tabIndex={0}
                           className={`yl-cell ${weekend ? 'weekend' : ''} ${isToday ? 'today' : ''} ${
                             isSelecting ? 'selecting' : ''
                           } ${isAnchor ? 'anchor' : ''}`}
@@ -173,7 +206,19 @@ export default function YearLinear({ year, events, onEventsChange, onOpenDay }: 
                           aria-label={`${m.monthIndex + 1}月${d}日${isToday ? '（今天）' : ''}`}
                           onPointerDown={(e) => onCellPointerDown(dateKey, e)}
                           onPointerEnter={() => onCellPointerEnter(dateKey)}
-                          onClick={() => handleCellClick(dateKey)}
+                          onClick={(e) => {
+                            const el = e.currentTarget
+                            handleCellClick(dateKey, () =>
+                              setPeek({ dateKey, rect: rectFromElement(el) })
+                            )
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.target !== e.currentTarget) return
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault()
+                              setPeek({ dateKey, rect: rectFromElement(e.currentTarget) })
+                            }
+                          }}
                         >
                           {isToday && <span className="yl-today-dot" aria-hidden="true" />}
                         </div>
@@ -301,6 +346,17 @@ export default function YearLinear({ year, events, onEventsChange, onOpenDay }: 
           })}
         </div>
       </div>
+
+      {peek && (
+        <DayPeekPop
+          anchor={peek}
+          note={notes?.[peek.dateKey] ?? ''}
+          onNoteChange={onNoteChange}
+          onOpenDay={onOpenDay}
+          onCreateEvent={(k) => commitDatedEvent(k, k)}
+          onClose={dismissPeek}
+        />
+      )}
 
       {editing && (
         <YearEventEditor

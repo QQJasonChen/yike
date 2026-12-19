@@ -963,7 +963,7 @@ const validateDataEntry = (key: string, value: unknown): void => {
       if (['habitName','reminderTime'].includes(k) && typeof v !== 'string') bad()
       if (['focusLock','showRollover','autoLoop','reminderEnabled'].includes(k) && typeof v !== 'boolean') bad()
       if (k === 'focusStyle' && v !== 'tree' && v !== 'grid') bad()
-      if (k === 'yearLayout' && v !== 'grid' && v !== 'linear') bad()
+      if (k === 'yearLayout' && v !== 'grid' && v !== 'linear' && v !== 'week') bad()
       if (k === 'routines' && (!Array.isArray(v) || !v.every((r) => isRecord(r) && typeof r.label === 'string' && typeof r.emoji === 'string' && finiteNumber(r.start) && finiteNumber(r.dur) && typeof r.color === 'string'))) bad()
     }
     return

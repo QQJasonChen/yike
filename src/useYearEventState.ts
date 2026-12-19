@@ -19,11 +19,11 @@ interface Options {
   events: YearEvent[] | undefined
   onEventsChange: (updater: (prev: YearEvent[]) => YearEvent[]) => void
   /**
-   * true（橫向年曆）：未拖動直接點擊也會建立單日事件
-   * false（目前版面）：僅拖曳跨日才建立事件；未拖動則保留原本的點擊行為
+   * 預設 false：僅拖曳跨兩格以上才建立事件；單擊交給 onFallbackClick（開日預覽小框）。
+   * 若顯式傳 true 才會在單擊時直接建立單日事件。
    */
-  commitSingleClick: boolean
-  /** 拖曳開始、觸控選起點或開啟編輯器時的回呼（例如關閉既有的小筆記 popover） */
+  commitSingleClick?: boolean
+  /** 拖曳開始、觸控選起點或開啟編輯器時的回呼（例如關閉既有的預覽小框） */
   onEventInteractionStart?: () => void
 }
 
@@ -31,7 +31,7 @@ export function useYearEventState({
   year,
   events,
   onEventsChange,
-  commitSingleClick,
+  commitSingleClick = false,
   onEventInteractionStart,
 }: Options) {
   const safeEvents = useMemo(() => events ?? [], [events])

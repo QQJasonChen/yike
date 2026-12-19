@@ -58,8 +58,8 @@ describe('目前版面（.yr-grid）跨天事件與週末標示', () => {
 
     await dragBetweenCells(startCell, endCell, true)
 
-    // 不得誤開原本的小筆記 popover
-    expect(container.querySelector('.yr-pop')).toBeNull()
+    // 不得誤開共用預覽小框
+    expect(document.querySelector('.peek-pop')).toBeNull()
 
     // 寫入 year.events 並開啟共用編輯面板
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
@@ -210,7 +210,7 @@ describe('目前版面（.yr-grid）跨天事件與週末標示', () => {
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
     expect(dialog).not.toBeNull()
     expect(dialog.querySelector<HTMLInputElement>('input.tl-edit-title')!.value).toBe('產品發表')
-    expect(container.querySelector('.yr-pop')).toBeNull()
+    expect(document.querySelector('.peek-pop')).toBeNull()
 
     await act(async () => dialog.querySelector<HTMLButtonElement>('.yl-save-btn')!.click())
     expect(document.querySelector('[role="dialog"]')).toBeNull()
@@ -224,7 +224,7 @@ describe('目前版面（.yr-grid）跨天事件與週末標示', () => {
     })
 
     expect(document.querySelector('[role="dialog"]')).toBeNull()
-    const notePop = container.querySelector<HTMLElement>('.yr-pop')!
+    const notePop = document.querySelector<HTMLElement>('.peek-pop')!
     expect(notePop).not.toBeNull()
 
     const noteInput = notePop.querySelector<HTMLInputElement>('input')!
@@ -253,7 +253,7 @@ describe('目前版面（.yr-grid）跨天事件與週末標示', () => {
     })
 
     expect(container.querySelector('.yr-touch-banner')?.textContent).toContain('7/2')
-    expect(container.querySelector('.yr-pop')).toBeNull()
+    expect(document.querySelector('.peek-pop')).toBeNull()
     expect(loadYear('2026').events ?? []).toHaveLength(0)
 
     await act(async () => {

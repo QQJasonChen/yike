@@ -579,6 +579,10 @@ export default function App() {
             setDateKey(k)
             setTab('day')
           }}
+          onOpenWeek={(wk) => {
+            setMondayKey(wk)
+            setTab('week')
+          }}
         />
       )}
       {tab === 'schedule' && <ScheduleView onNavigate={goToCurrent} />}
