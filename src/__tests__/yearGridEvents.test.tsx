@@ -150,7 +150,7 @@ describe('目前版面（.yr-grid）跨天事件與週末標示', () => {
     ])
   })
 
-  it('同日多個事件最多顯示 3 條細條、其餘以 +N 表示，且不顯示「某天」事件', async () => {
+  it('同日多個事件最多顯示 3 條細條、其餘以 +N 表示，且「某天」只在月份下方', async () => {
     const events: YearEvent[] = [
       { id: 'e1', title: '事件一', color: 'gold', start: '2026-05-10', end: '2026-05-12' },
       { id: 'e2', title: '事件二', color: 'terra', start: '2026-05-10', end: '2026-05-12' },
@@ -171,9 +171,10 @@ describe('目前版面（.yr-grid）跨天事件與週末標示', () => {
 
     const mayCol = container.querySelector<HTMLElement>('[data-month-col="4"]')!
     expect(mayCol.querySelectorAll('.yr-ev-strip')).toHaveLength(3)
-    // 「某天」事件不在目前版面出現
-    expect(mayCol.querySelector('[data-event-id="sometime-may"]')).toBeNull()
-    expect(mayCol.textContent).not.toContain('五月某天')
+    // 「某天」不畫成日期格上的細條，只出現在月份下方的某天區
+    expect(mayCol.querySelector('.yr-cell [data-event-id="sometime-may"]')).toBeNull()
+    expect(mayCol.querySelector('.yr-someday [data-event-id="sometime-may"]')).not.toBeNull()
+    expect(mayCol.querySelector('.yr-ev-strip[data-event-id="sometime-may"]')).toBeNull()
 
     const may10 = mayCol.querySelector<HTMLElement>('[data-date="2026-05-10"]')!
     const moreBtn = may10.querySelector<HTMLButtonElement>('.yr-ev-more')!

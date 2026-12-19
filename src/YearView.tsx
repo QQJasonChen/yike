@@ -57,6 +57,17 @@ export default function YearView({ year, onYearChange, settings, onSettingsChang
     [update]
   )
 
+  const handleMonthFocus = useCallback(
+    (mi: number, v: string) => {
+      update((base) => {
+        const monthFocus = base.monthFocus.slice()
+        monthFocus[mi] = v
+        return { monthFocus }
+      })
+    },
+    [update]
+  )
+
   const dismissGridPopovers = useCallback(() => {
     setEditing(null)
     setOverflowPop(null)
@@ -190,6 +201,8 @@ export default function YearView({ year, onYearChange, settings, onSettingsChang
             events={entry.events}
             onEventsChange={handleEventsChange}
             onOpenDay={onOpenDay}
+            monthFocus={entry.monthFocus}
+            onMonthFocusChange={handleMonthFocus}
           />
         ) : (
           <>
@@ -534,14 +547,38 @@ export default function YearView({ year, onYearChange, settings, onSettingsChang
                     placeholder="主題"
                     title={`${mName}主題`}
                     value={entry.monthFocus[mi]}
-                    onValue={(v) => {
-                      update((base) => {
-                        const monthFocus = base.monthFocus.slice()
-                        monthFocus[mi] = v
-                        return { monthFocus }
-                      })
-                    }}
+                    onValue={(v) => handleMonthFocus(mi, v)}
                   />
+                  <div className="yr-someday" data-sometime-month={mi}>
+                    {gridEvents.safeEvents
+                      .filter((ev) => !ev.start && ev.month === mi)
+                      .map((ev) => {
+                        const label = ev.title.trim() || '未命名事件'
+                        return (
+                          <button
+                            key={ev.id}
+                            type="button"
+                            className={`yl-sometime-chip ${ev.done ? 'done' : ''}`}
+                            style={{ '--ev-color': colorHex(ev.color) } as React.CSSProperties}
+                            title={`${label}（${mName}・某天）`}
+                            data-event-id={ev.id}
+                            onClick={(e) => gridEvents.openEditor(ev.id, e)}
+                          >
+                            <span className="yl-dot" aria-hidden="true" />
+                            <span className="yl-sometime-text">{label}</span>
+                          </button>
+                        )
+                      })}
+                    <button
+                      type="button"
+                      className="yl-sometime-add"
+                      title={`在 ${mName}「某天」新增事件`}
+                      aria-label={`新增 ${mName}某天事件`}
+                      onClick={() => gridEvents.addSometime(mi)}
+                    >
+                      ＋
+                    </button>
+                  </div>
                 </div>
               )
             })}
