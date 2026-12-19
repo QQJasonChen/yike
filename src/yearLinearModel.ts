@@ -17,6 +17,7 @@ export const YEAR_MONTH_LABELS = [
 
 export const MAX_YEAR_EVENTS = 500
 export const MAX_YEAR_EVENT_TITLE = 200
+export const MAX_GRID_EVENT_LANES = 3
 
 export const EVENT_COLOR_LABELS: Record<string, string> = {
   gold: '暖金',
@@ -57,6 +58,24 @@ export interface MonthLinearLayout {
   segments: PlacedSegment[]
   lanes: PlacedSegment[][]
   sometime: YearEvent[]
+}
+
+export interface DayGridEvents {
+  /** 該天佔用的可見直條槽位數（0..MAX_GRID_EVENT_LANES），用於格子左側留白 */
+  visibleSlots: number
+  /** 該天作為此月段起點（startDay === day）的可見事件段（按 lane 排序） */
+  startingSegments: PlacedSegment[]
+  /** 該天被摺疊（lane >= MAX_GRID_EVENT_LANES）的事件段 */
+  overflowSegments: PlacedSegment[]
+}
+
+export interface MonthGridEvents {
+  monthIndex: number
+  daysInMonth: number
+  /** lane < MAX_GRID_EVENT_LANES 的連續直條段 */
+  visibleSegments: PlacedSegment[]
+  /** 1-indexed（key = day 1..daysInMonth）每天的呈現資訊 */
+  byDay: Record<number, DayGridEvents>
 }
 
 /** 該年該月有幾天（monthIndex: 0-11） */
@@ -235,6 +254,50 @@ export const buildYearLinearLayout = (events: readonly YearEvent[] | undefined, 
       segments: placed,
       lanes,
       sometime: monthSometime[monthIndex],
+    }
+  })
+}
+
+/** 建立目前版面（12 欄 × 31 天）的事件直條排版資料（忽略「某天」事件，最多顯示 maxLanes 條，其餘計入 overflow） */
+export const buildYearGridEvents = (
+  events: readonly YearEvent[] | undefined,
+  year: number,
+  maxLanes = MAX_GRID_EVENT_LANES
+): MonthGridEvents[] => {
+  const linear = buildYearLinearLayout(events, year)
+  return linear.map((m) => {
+    const visibleSegments = m.segments.filter((seg) => seg.lane < maxLanes)
+    const byDay: Record<number, DayGridEvents> = {}
+    for (let d = 1; d <= m.daysInMonth; d++) {
+      byDay[d] = { visibleSlots: 0, startingSegments: [], overflowSegments: [] }
+    }
+    for (const seg of m.segments) {
+      if (seg.lane < maxLanes) {
+        if (byDay[seg.startDay]) {
+          byDay[seg.startDay].startingSegments.push(seg)
+        }
+        for (let d = seg.startDay; d <= seg.endDay; d++) {
+          if (byDay[d] && seg.lane + 1 > byDay[d].visibleSlots) {
+            byDay[d].visibleSlots = seg.lane + 1
+          }
+        }
+      } else {
+        for (let d = seg.startDay; d <= seg.endDay; d++) {
+          if (byDay[d]) {
+            byDay[d].overflowSegments.push(seg)
+          }
+        }
+      }
+    }
+    for (let d = 1; d <= m.daysInMonth; d++) {
+      byDay[d].startingSegments.sort((a, b) => a.lane - b.lane)
+      byDay[d].overflowSegments.sort((a, b) => a.lane - b.lane)
+    }
+    return {
+      monthIndex: m.monthIndex,
+      daysInMonth: m.daysInMonth,
+      visibleSegments,
+      byDay,
     }
   })
 }

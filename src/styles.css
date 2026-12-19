@@ -2302,6 +2302,7 @@ button.wk-head:hover {
 }
 
 .yr-grid {
+  --yr-row-h: 20px;
   display: flex;
   min-width: 760px;
   border: 1px solid var(--rule);
@@ -2311,9 +2312,11 @@ button.wk-head:hover {
 
 .yr-col {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   border-left: 1px solid var(--rule);
+  position: relative;
 }
 
 .yr-col:first-child {
@@ -2330,18 +2333,36 @@ button.wk-head:hover {
   background: rgba(184, 146, 62, 0.06);
 }
 
+.yr-days {
+  position: relative;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.yr-cells {
+  display: grid;
+  grid-template-rows: repeat(31, var(--yr-row-h));
+}
+
 .yr-cell {
-  height: 19px;
+  height: var(--yr-row-h);
   font-family: var(--eng);
   font-size: 9.5px;
   color: var(--ink-faint);
   border-bottom: 1px dotted var(--rule);
   text-align: left;
-  padding-left: 5px;
-  transition: background 0.15s;
+  padding: 0 3px 0 calc(5px + var(--yr-ev-slots, 0) * 5px);
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  overflow: hidden;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s;
 }
 
 .yr-cell.void {
+  cursor: default;
   background: repeating-linear-gradient(45deg, transparent, transparent 3px, rgba(154,143,125,.12) 3px, rgba(154,143,125,.12) 4px);
 }
 
@@ -2351,17 +2372,223 @@ button.wk-head:hover {
 }
 
 .yr-cell.today {
+  position: relative;
+  z-index: 2;
   outline: 2px solid var(--terra);
   outline-offset: -2px;
 }
 
 /* 評分熱力：lv-1 無記錄, lv0 有記錄未評分, lv1-5 */
-.yr-cell.lv0, .yr-swatch.lv0 { background: rgba(184, 146, 62, 0.1); }
-.yr-cell.lv1, .yr-swatch.lv1 { background: rgba(184, 146, 62, 0.2); }
-.yr-cell.lv2, .yr-swatch.lv2 { background: rgba(184, 146, 62, 0.34); }
-.yr-cell.lv3, .yr-swatch.lv3 { background: rgba(184, 146, 62, 0.5); color: var(--ink); }
-.yr-cell.lv4, .yr-swatch.lv4 { background: rgba(150, 115, 43, 0.66); color: #fff; }
-.yr-cell.lv5, .yr-swatch.lv5 { background: var(--gold-deep); color: #fff; }
+.yr-cell.lv0, .yr-swatch.lv0 { background-color: rgba(184, 146, 62, 0.1); }
+.yr-cell.lv1, .yr-swatch.lv1 { background-color: rgba(184, 146, 62, 0.2); }
+.yr-cell.lv2, .yr-swatch.lv2 { background-color: rgba(184, 146, 62, 0.34); }
+.yr-cell.lv3, .yr-swatch.lv3 { background-color: rgba(184, 146, 62, 0.5); color: var(--ink); }
+.yr-cell.lv4, .yr-swatch.lv4 { background-color: rgba(150, 115, 43, 0.66); color: #fff; }
+.yr-cell.lv5, .yr-swatch.lv5 { background-color: var(--gold-deep); color: #fff; }
+
+/* 週末標示：極淡斜紋疊層＋金色日期字，不蓋掉 lv0–lv5 記錄深淺 */
+.yr-cell.weekend {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 4px,
+    color-mix(in srgb, var(--gold-deep) 8%, transparent) 4px,
+    color-mix(in srgb, var(--gold-deep) 8%, transparent) 5px
+  );
+}
+
+.yr-cell.lv-1.weekend {
+  background-color: color-mix(in srgb, var(--gold) 6%, transparent);
+}
+
+.yr-cell.weekend .yr-d {
+  color: var(--gold-deep);
+  font-weight: 600;
+}
+
+.yr-cell.lv4.weekend,
+.yr-cell.lv5.weekend {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 4px,
+    color-mix(in srgb, var(--paper-card) 14%, transparent) 4px,
+    color-mix(in srgb, var(--paper-card) 14%, transparent) 5px
+  );
+}
+
+.yr-cell.lv4.weekend .yr-d,
+.yr-cell.lv5.weekend .yr-d {
+  color: var(--gold-soft);
+}
+
+.yr-cell.selecting,
+.yr-cell.anchor {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--gold) 24%, transparent),
+    color-mix(in srgb, var(--gold) 24%, transparent)
+  );
+  box-shadow: inset 0 0 0 1px var(--gold-deep);
+}
+
+/* 目前版面事件：左側連續彩色細直條（最多 3 條並排） */
+.yr-ev-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-template-rows: repeat(31, var(--yr-row-h));
+  pointer-events: none;
+}
+
+.yr-ev-strip {
+  grid-column: 1;
+  justify-self: start;
+  align-self: stretch;
+  pointer-events: auto;
+  width: 5px;
+  padding: 0 1px;
+  margin: 2px 0 2px calc(1px + var(--ev-lane, 0) * 5px);
+  cursor: pointer;
+}
+
+.yr-ev-strip::before {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ev-color);
+  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--paper-card) 65%, transparent);
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.yr-ev-strip:hover::before {
+  transform: scaleX(1.35);
+  filter: brightness(0.92);
+}
+
+.yr-ev-strip.cont-top {
+  margin-top: 0;
+}
+
+.yr-ev-strip.cont-top::before {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.yr-ev-strip.cont-bottom {
+  margin-bottom: 0;
+}
+
+.yr-ev-strip.cont-bottom::before {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.yr-ev-strip.done {
+  opacity: 0.45;
+}
+
+.yr-ev-label {
+  font-family: var(--hand);
+  font-size: 9px;
+  line-height: 1.2;
+  color: color-mix(in srgb, var(--ev-color) 82%, var(--ink));
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 2px;
+  border-radius: 2px;
+  text-align: left;
+}
+
+.yr-ev-label:hover {
+  background: color-mix(in srgb, var(--ev-color) 16%, transparent);
+}
+
+.yr-ev-label.done {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.yr-cell.lv4 .yr-ev-label,
+.yr-cell.lv5 .yr-ev-label {
+  color: var(--paper-card);
+}
+
+.yr-ev-more {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-family: var(--eng);
+  font-size: 8.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 0 3px;
+  border-radius: 3px;
+  color: var(--ink-soft);
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.yr-ev-more:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--gold) 24%, transparent);
+}
+
+.yr-cell.lv4 .yr-ev-more,
+.yr-cell.lv5 .yr-ev-more {
+  color: var(--paper-card);
+  background: color-mix(in srgb, var(--paper-card) 22%, transparent);
+}
+
+.yr-ev-more-pop {
+  width: 184px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.yr-ev-more-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 4px;
+  font-family: var(--hand);
+  font-size: 12px;
+  color: var(--ink);
+  text-align: left;
+}
+
+.yr-ev-more-item:hover {
+  background: color-mix(in srgb, var(--ev-color) 14%, transparent);
+}
+
+.yr-ev-more-item.done {
+  opacity: 0.55;
+}
+
+.yr-ev-more-item.done .yr-ev-more-title {
+  text-decoration: line-through;
+}
+
+.yr-ev-more-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yr-touch-banner {
+  margin-top: 8px;
+  margin-bottom: 4px;
+}
 
 .yr-focus {
   font-size: 11px;
@@ -2392,14 +2619,6 @@ button.wk-head:hover {
 .yr-swatch.lv-1 { background: transparent; }
 
 /* 年曆一句話 */
-.yr-cell {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
 .yr-d {
   flex-shrink: 0;
 }
@@ -2423,8 +2642,9 @@ button.wk-head:hover {
   color: var(--ink);
 }
 
-.yr-col {
-  position: relative;
+.yr-cell.lv4.noted .yr-d,
+.yr-cell.lv5.noted .yr-d {
+  color: #fff;
 }
 
 .yr-pop {

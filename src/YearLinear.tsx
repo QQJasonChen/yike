@@ -1,16 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useMemo } from 'react'
 import { toDateKey } from './storage'
-import { ROUTINE_COLORS, YearEvent, colorHex } from './types'
+import { YearEvent, colorHex } from './types'
+import YearEventEditor from './YearEventEditor'
+import { useYearEventState } from './useYearEventState'
 import {
-  DEFAULT_EVENT_COLOR,
-  EVENT_COLOR_LABELS,
   MAX_YEAR_EVENTS,
-  MAX_YEAR_EVENT_TITLE,
   YEAR_MONTH_LABELS,
   buildYearLinearLayout,
-  createDatedEvent,
-  createSometimeEvent,
   formatDateKey,
   formatEventDateSpan,
   isDateInRange,
@@ -25,207 +21,36 @@ interface Props {
   onOpenDay?: (dateKey: string) => void
 }
 
-interface DragSelection {
-  anchorKey: string
-  currentKey: string
-  moved: boolean
-}
-
 const DAY_COLS = Array.from({ length: 31 }, (_, i) => i + 1)
 
 export default function YearLinear({ year, events, onEventsChange, onOpenDay }: Props) {
-  const safeEvents = useMemo(() => events ?? [], [events])
+  const {
+    safeEvents,
+    drag,
+    touchAnchor,
+    setTouchAnchor,
+    anchorLabel,
+    editing,
+    limitNotice,
+    commitDatedEvent,
+    addSometime,
+    updateEvent,
+    removeEvent,
+    openEditor,
+    closeEditor,
+    onCellPointerDown,
+    onCellPointerEnter,
+    handleCellClick,
+  } = useYearEventState({
+    year,
+    events,
+    onEventsChange,
+    commitSingleClick: true,
+  })
+
   const months = useMemo(() => buildYearLinearLayout(safeEvents, year), [safeEvents, year])
   const todayKey = toDateKey(new Date())
   const todayParsed = useMemo(() => parseDateKey(todayKey), [todayKey])
-
-  const [drag, setDrag] = useState<DragSelection | null>(null)
-  const [touchAnchor, setTouchAnchor] = useState<string | null>(null)
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [limitNotice, setLimitNotice] = useState(false)
-
-  const dragRef = useRef<DragSelection | null>(null)
-  dragRef.current = drag
-  const suppressClickRef = useRef(false)
-  const lastPointerTypeRef = useRef<string>('mouse')
-  const justCreatedIdRef = useRef<string | null>(null)
-  const lastColorRef = useRef<string>(DEFAULT_EVENT_COLOR)
-
-  useEffect(() => {
-    setDrag(null)
-    setTouchAnchor(null)
-    setEditingId(null)
-    setLimitNotice(false)
-    justCreatedIdRef.current = null
-  }, [year])
-
-  const editing = useMemo(
-    () => (editingId ? safeEvents.find((e) => e.id === editingId) ?? null : null),
-    [editingId, safeEvents]
-  )
-
-  const closeEditor = useCallback(() => {
-    if (editingId && justCreatedIdRef.current === editingId) {
-      const target = safeEvents.find((e) => e.id === editingId)
-      if (target && !target.title.trim()) {
-        onEventsChange((prev) => prev.filter((e) => e.id !== editingId))
-      }
-    }
-    justCreatedIdRef.current = null
-    setEditingId(null)
-  }, [editingId, onEventsChange, safeEvents])
-
-  // Escape 關閉編輯面板或取消觸控起點
-  useEffect(() => {
-    if (!editingId && !touchAnchor) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      if (editingId) closeEditor()
-      else if (touchAnchor) setTouchAnchor(null)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [editingId, touchAnchor, closeEditor])
-
-  const commitDatedEvent = useCallback(
-    (startKey: string, endKey: string) => {
-      if (safeEvents.length >= MAX_YEAR_EVENTS) {
-        setLimitNotice(true)
-        return
-      }
-      const created = createDatedEvent(year, startKey, endKey, { color: lastColorRef.current })
-      if (!created) return
-      setLimitNotice(false)
-      onEventsChange((prev) => (prev.length >= MAX_YEAR_EVENTS ? prev : [...prev, created]))
-      justCreatedIdRef.current = created.id
-      setEditingId(created.id)
-    },
-    [onEventsChange, safeEvents.length, year]
-  )
-
-  const addSometime = useCallback(
-    (monthIndex: number) => {
-      if (safeEvents.length >= MAX_YEAR_EVENTS) {
-        setLimitNotice(true)
-        return
-      }
-      const created = createSometimeEvent(monthIndex, { color: lastColorRef.current })
-      if (!created) return
-      setLimitNotice(false)
-      setTouchAnchor(null)
-      onEventsChange((prev) => (prev.length >= MAX_YEAR_EVENTS ? prev : [...prev, created]))
-      justCreatedIdRef.current = created.id
-      setEditingId(created.id)
-    },
-    [onEventsChange, safeEvents.length]
-  )
-
-  const updateEvent = useCallback(
-    (id: string, patch: Partial<YearEvent>) => {
-      if (patch.color) lastColorRef.current = patch.color
-      onEventsChange((prev) => prev.map((e) => (e.id === id ? { ...e, ...patch } : e)))
-    },
-    [onEventsChange]
-  )
-
-  const removeEvent = useCallback(
-    (id: string) => {
-      onEventsChange((prev) => prev.filter((e) => e.id !== id))
-      if (justCreatedIdRef.current === id) justCreatedIdRef.current = null
-      setEditingId(null)
-    },
-    [onEventsChange]
-  )
-
-  // 拖拉建立：支援同一月或跨月拖曳
-  useEffect(() => {
-    if (!drag) return
-    const onMove = (e: PointerEvent) => {
-      if (typeof document.elementFromPoint !== 'function') return
-      const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-date]')
-      const dateKey = hit?.dataset.date
-      if (!dateKey) return
-      setDrag((cur) => {
-        if (!cur || cur.currentKey === dateKey) return cur
-        return { ...cur, currentKey: dateKey, moved: cur.moved || dateKey !== cur.anchorKey }
-      })
-    }
-    const onUp = () => {
-      const cur = dragRef.current
-      setDrag(null)
-      if (!cur) return
-      suppressClickRef.current = true
-      commitDatedEvent(cur.anchorKey, cur.currentKey)
-      // 若瀏覽器沒有補發 click（例如放開在別的格子），於下一個微任務解除鎖定
-      window.setTimeout(() => {
-        suppressClickRef.current = false
-      }, 0)
-    }
-    const onCancel = () => {
-      setDrag(null)
-    }
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', onCancel)
-    return () => {
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onCancel)
-    }
-  }, [drag, commitDatedEvent])
-
-  const onCellPointerDown = (dateKey: string, e: React.PointerEvent<HTMLDivElement>) => {
-    lastPointerTypeRef.current = e.pointerType || 'mouse'
-    if (e.pointerType === 'mouse' && e.button !== 0) return
-    // 觸控保留左右滑動捲動，改用「點起始日 → 點結束日」
-    if (e.pointerType === 'touch') return
-    e.preventDefault()
-    setTouchAnchor(null)
-    setDrag({ anchorKey: dateKey, currentKey: dateKey, moved: false })
-  }
-
-  const onCellPointerEnter = (dateKey: string) => {
-    if (!dragRef.current) return
-    setDrag((cur) => {
-      if (!cur || cur.currentKey === dateKey) return cur
-      return { ...cur, currentKey: dateKey, moved: cur.moved || dateKey !== cur.anchorKey }
-    })
-  }
-
-  const onCellClick = (dateKey: string) => {
-    if (suppressClickRef.current) {
-      suppressClickRef.current = false
-      return
-    }
-    if (touchAnchor) {
-      const anchor = touchAnchor
-      setTouchAnchor(null)
-      commitDatedEvent(anchor, dateKey)
-      return
-    }
-    if (lastPointerTypeRef.current === 'touch') {
-      setTouchAnchor(dateKey)
-      return
-    }
-    // 鍵盤或直接點擊（未經 pointerdown）：建立單日事件
-    commitDatedEvent(dateKey, dateKey)
-  }
-
-  const openEditor = (id: string, e: React.MouseEvent | React.PointerEvent) => {
-    e.stopPropagation()
-    setTouchAnchor(null)
-    justCreatedIdRef.current = null
-    setEditingId(id)
-  }
-
-  const anchorLabel = useMemo(() => {
-    if (!touchAnchor) return ''
-    const p = parseDateKey(touchAnchor)
-    return p ? `${p.monthIndex + 1}/${p.day}` : ''
-  }, [touchAnchor])
-
-  const yearMinDate = `${String(year).padStart(4, '0')}-01-01`
-  const yearMaxDate = `${String(year).padStart(4, '0')}-12-31`
 
   return (
     <div className="yl-root">
@@ -348,7 +173,7 @@ export default function YearLinear({ year, events, onEventsChange, onOpenDay }: 
                           aria-label={`${m.monthIndex + 1}月${d}日${isToday ? '（今天）' : ''}`}
                           onPointerDown={(e) => onCellPointerDown(dateKey, e)}
                           onPointerEnter={() => onCellPointerEnter(dateKey)}
-                          onClick={() => onCellClick(dateKey)}
+                          onClick={() => handleCellClick(dateKey)}
                         >
                           {isToday && <span className="yl-today-dot" aria-hidden="true" />}
                         </div>
@@ -477,151 +302,16 @@ export default function YearLinear({ year, events, onEventsChange, onOpenDay }: 
         </div>
       </div>
 
-      {/* 事件編輯小面板 */}
-      {editing &&
-        createPortal(
-          <div
-            className="tl-edit-overlay"
-            onClick={closeEditor}
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            <div
-              className="tl-edit-card yl-edit-card"
-              role="dialog"
-              aria-modal="true"
-              aria-label="編輯年曆事件"
-              onClick={(e) => e.stopPropagation()}
-              onPointerDown={(e) => e.stopPropagation()}
-            >
-              <input
-                className="tl-edit-title"
-                autoFocus
-                maxLength={MAX_YEAR_EVENT_TITLE}
-                placeholder="事件名稱（例：京都旅行、專題上線⋯）"
-                value={editing.title}
-                onChange={(e) => updateEvent(editing.id, { title: e.target.value })}
-                onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && closeEditor()}
-              />
-
-              <div className="yl-edit-meta">
-                {editing.start ? (
-                  <div className="yl-edit-dates">
-                    <label className="yl-date-field">
-                      <span>起始</span>
-                      <input
-                        type="date"
-                        min={yearMinDate}
-                        max={yearMaxDate}
-                        value={editing.start}
-                        onChange={(e) => {
-                          const next = e.target.value
-                          const parsed = parseDateKey(next)
-                          if (!parsed || parsed.year !== year) return
-                          const curEnd = editing.end ?? editing.start!
-                          updateEvent(editing.id, {
-                            start: next,
-                            end: next > curEnd ? next : curEnd,
-                          })
-                        }}
-                      />
-                    </label>
-                    <span className="yl-date-sep">–</span>
-                    <label className="yl-date-field">
-                      <span>結束</span>
-                      <input
-                        type="date"
-                        min={yearMinDate}
-                        max={yearMaxDate}
-                        value={editing.end ?? editing.start}
-                        onChange={(e) => {
-                          const next = e.target.value
-                          const parsed = parseDateKey(next)
-                          if (!parsed || parsed.year !== year) return
-                          const curStart = editing.start!
-                          updateEvent(editing.id, {
-                            start: next < curStart ? next : curStart,
-                            end: next,
-                          })
-                        }}
-                      />
-                    </label>
-                  </div>
-                ) : (
-                  <div className="yl-edit-sometime-row">
-                    <span className="yl-edit-badge">未定日期</span>
-                    <select
-                      aria-label="選擇月份"
-                      value={editing.month ?? 0}
-                      onChange={(e) => updateEvent(editing.id, { month: Number(e.target.value) })}
-                    >
-                      {YEAR_MONTH_LABELS.map((label, idx) => (
-                        <option key={idx} value={idx}>
-                          {label}・某天
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
-
-              <div className="pop-swatches" role="radiogroup" aria-label="選擇顏色">
-                {ROUTINE_COLORS.map((c) => {
-                  const name = EVENT_COLOR_LABELS[c.key] ?? c.key
-                  return (
-                    <button
-                      key={c.key}
-                      type="button"
-                      role="radio"
-                      aria-checked={editing.color === c.key}
-                      aria-label={name}
-                      title={name}
-                      className={`tl-swatch ${editing.color === c.key ? 'on' : ''}`}
-                      style={{ background: c.hex }}
-                      onClick={() => updateEvent(editing.id, { color: c.key })}
-                    />
-                  )
-                })}
-              </div>
-
-              <div className="yl-edit-done-row">
-                <button
-                  type="button"
-                  className={`yl-done-toggle ${editing.done ? 'on' : ''}`}
-                  onClick={() => updateEvent(editing.id, { done: !editing.done })}
-                >
-                  {editing.done ? '✓ 已完成' : '○ 標記完成'}
-                </button>
-                {editing.start && onOpenDay && (
-                  <button
-                    type="button"
-                    className="yl-open-day"
-                    onClick={() => {
-                      const d = editing.start!
-                      closeEditor()
-                      onOpenDay(d)
-                    }}
-                  >
-                    打開起始日 →
-                  </button>
-                )}
-              </div>
-
-              <div className="pop-actions yl-edit-actions">
-                <button
-                  type="button"
-                  className="pop-del"
-                  onClick={() => removeEvent(editing.id)}
-                >
-                  刪除
-                </button>
-                <button type="button" className="yl-save-btn" onClick={closeEditor}>
-                  完成
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
+      {editing && (
+        <YearEventEditor
+          year={year}
+          event={editing}
+          onUpdate={updateEvent}
+          onRemove={removeEvent}
+          onClose={closeEditor}
+          onOpenDay={onOpenDay}
+        />
+      )}
     </div>
   )
 }
